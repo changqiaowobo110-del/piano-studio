@@ -6,7 +6,7 @@
   <meta name="theme-color" content="#2563eb" />
   <meta name="mobile-web-app-capable" content="yes" />
   <meta name="apple-mobile-web-app-capable" content="yes" />
-  <title>小白练琴工作台 · 30首入门简谱</title>
+  <title>小白练琴工作台 · 50首入门简谱</title>
   <link rel="manifest" href="./manifest.json" />
   <link rel="icon" href="./icon.svg" type="image/svg+xml" />
   <link rel="apple-touch-icon" href="./icon-192.png" />
@@ -65,8 +65,8 @@
 
       <div class="sidebar-footer">
         <div class="footer-stats">
-          <span id="masteredCount">已掌握：0 / 30 首</span>
-          <span id="versionLabel" class="version-tag">v2.0.0</span>
+          <span id="masteredCount">已掌握：0 / 50 首</span>
+          <span id="versionLabel" class="version-tag">v3.0.0</span>
         </div>
         <div class="footer-actions">
           <button id="checkUpdateBtn" type="button" class="footer-btn">🔄 检查更新</button>
@@ -79,8 +79,21 @@
     <!-- RIGHT MAIN STAGE -->
     <main id="mainStage" class="main-stage">
 
+      <!-- SLIM MINI TOOLBAR (Visible when top toolbar is collapsed) -->
+      <div id="toolbarMini" class="toolbar-mini no-print">
+        <div class="toolbar-group">
+          <button id="miniSidebarBtn" type="button" class="ctrl-btn mini-btn">☰ 目录</button>
+          <button id="miniPlayBtn" type="button" class="ctrl-btn primary mini-btn">▶ 播放</button>
+          <button id="miniStopBtn" type="button" class="ctrl-btn mini-btn" aria-label="停止">⏹</button>
+        </div>
+        <div class="toolbar-group">
+          <button id="miniFullscreenBtn" type="button" class="ctrl-btn mini-btn">⛶ 谱面全屏</button>
+          <button id="expandToolbarBtn" type="button" class="ctrl-btn mini-btn">▾ 展开工具栏</button>
+        </div>
+      </div>
+
       <!-- TOP TOOLBAR -->
-      <header class="toolbar no-print">
+      <header id="toolbar" class="toolbar no-print">
         <div class="toolbar-group">
           <button id="toggleSidebarBtn" type="button" class="ctrl-btn" title="展开/收起目录">☰ 目录</button>
           <button id="playPauseBtn" type="button" class="ctrl-btn primary">▶ 播放跟弹</button>
@@ -128,9 +141,10 @@
             <span>伴奏</span>
           </label>
 
-          <button id="focusModeBtn" type="button" class="ctrl-btn" title="隐藏目录和琴键，最大化谱架视野">📖 专注谱架</button>
+          <button id="focusModeBtn" type="button" class="ctrl-btn" title="隐藏目录、工具栏和琴键，最大化全屏显示谱面">⛶ 谱面全屏</button>
           <button id="themeBtn" type="button" class="ctrl-btn" title="切换暖纸/护眼深色主题">🌙 深色</button>
           <button id="wakeLockBtn" type="button" class="ctrl-btn" title="保持平板屏幕常亮不熄屏">☀️ 防息屏</button>
+          <button id="collapseToolbarBtn" type="button" class="ctrl-btn" title="将工具栏折叠为超窄迷你条">▴ 收起栏</button>
         </div>
       </header>
 
@@ -141,26 +155,32 @@
             <div class="score-title-block">
               <div class="score-badges">
                 <span id="songNumBadge" class="song-num-badge">01</span>
-                <h2 id="songTitle" class="song-title">两只老虎</h2>
+                <h2 id="songTitle" class="song-title">玛丽有只小羊羔 (Mary Had a Little Lamb)</h2>
                 <span id="songStageBadge" class="stage-badge">第一阶 · 五指入门</span>
               </div>
               <p id="songSubtitle" class="song-subtitle"></p>
             </div>
             <div class="score-meta-block">
               <div class="score-meta-text">
-                <div id="songMeta">1=C · 4/4 · ♩=96</div>
+                <div id="songMeta">1=C · 4/4 · ♩=100</div>
                 <div id="songStars">难度 ★☆☆☆☆</div>
               </div>
+              <button id="scoreFullscreenBtn" type="button" class="status-toggle-btn no-print" title="一键全屏看谱">⛶ 谱面全屏</button>
               <button id="statusToggleBtn" type="button" class="status-toggle-btn no-print">☆ 标记已掌握</button>
             </div>
           </div>
 
-          <div class="tip-box">
-            <div class="tip-title">✋ 手型与指法指导</div>
-            <p id="songTip" class="tip-text"></p>
-            <p class="tip-hint no-print">
-              💡 <strong>互动技巧</strong>：点击任意<strong>音符</strong>即可听音 + 高亮手指与琴键；点击小节左上角<strong>蓝色和弦</strong>可从该小节开始跟弹；<strong>0</strong> 表示休止停顿。
-            </p>
+          <div id="tipBox" class="tip-box">
+            <button id="tipHeaderBtn" type="button" class="tip-header" aria-expanded="true">
+              <span class="tip-title">✋ 手型与指法指导</span>
+              <span id="tipToggleLabel" class="tip-toggle-label no-print">▴ 收起</span>
+            </button>
+            <div class="tip-body">
+              <p id="songTip" class="tip-text"></p>
+              <p class="tip-hint no-print">
+                💡 <strong>互动技巧</strong>：点击任意<strong>音符</strong>即可听音 + 高亮手指与琴键；点击小节左上角<strong>蓝色和弦</strong>可从该小节开始跟弹；<strong>0</strong> 表示休止停顿。
+              </p>
+            </div>
           </div>
 
           <div id="measuresContainer" class="measures-container"></div>
@@ -198,6 +218,17 @@
       </section>
 
     </main>
+  </div>
+
+  <!-- FLOATING FULL-SCREEN CONTROL DOCK -->
+  <div id="fsFloatingBar" class="fs-floating-bar no-print" role="toolbar" aria-label="全屏看谱控制栏">
+    <button id="fsPlayBtn" type="button" class="fs-btn fs-btn-primary">▶ 播放</button>
+    <button id="fsPrevBtn" type="button" class="fs-btn" title="上一首">←</button>
+    <button id="fsNextBtn" type="button" class="fs-btn" title="下一首">→</button>
+    <button id="fsFontDownBtn" type="button" class="fs-btn" title="缩小字号">A-</button>
+    <button id="fsFontUpBtn" type="button" class="fs-btn" title="放大字号">A+</button>
+    <button id="fsKeyboardBtn" type="button" class="fs-btn" title="显示/隐藏底部琴键">🎹</button>
+    <button id="fsExitBtn" type="button" class="fs-btn fs-btn-exit">✕ 退出全屏</button>
   </div>
 
   <script src="./songs.js"></script>

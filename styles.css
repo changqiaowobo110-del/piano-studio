@@ -561,7 +561,7 @@ button, input, select {
 }
 .score-title-block {
   min-width: 0;
-  flex: 1;
+  flex: 1 1 240px;
 }
 .score-badges {
   display: flex;
@@ -1004,21 +1004,163 @@ button, input, select {
   pointer-events: none;
 }
 
-/* Focus Mode (Music-Stand Fullscreen) */
-body.focus-mode .sidebar {
+/* Slim Mini Toolbar (when top toolbar is collapsed) */
+.toolbar-mini {
+  display: none;
+  background: var(--card);
+  border-bottom: 1px solid var(--border);
+  padding: 5px 12px;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  min-height: 44px;
+  flex-shrink: 0;
+  z-index: 25;
+}
+.mini-btn {
+  min-height: 34px;
+  padding: 5px 10px;
+  font-size: 12px;
+  border-radius: 8px;
+}
+body.toolbar-collapsed .toolbar {
   display: none !important;
 }
-body.focus-mode .keyboard-dock {
-  display: none !important;
+body.toolbar-collapsed:not(.sheet-fullscreen) .toolbar-mini {
+  display: flex;
 }
-body.focus-mode .tip-box {
-  padding: 10px 14px;
+
+/* Collapsible Tip Box */
+.tip-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  width: 100%;
+  background: transparent;
+  border: none;
+  padding: 0;
+  cursor: pointer;
+  text-align: left;
 }
-body.focus-mode .tip-hint {
+.tip-toggle-label {
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--primary);
+  white-space: nowrap;
+}
+.tip-body {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+}
+.tip-box.tip-collapsed .tip-body {
   display: none;
 }
-body.focus-mode .score-panel {
-  max-width: 1280px;
+
+/* Floating Full-Screen Control Dock */
+.fs-floating-bar {
+  display: none;
+  position: fixed;
+  right: 16px;
+  bottom: calc(14px + env(safe-area-inset-bottom, 0px));
+  z-index: 70;
+  align-items: center;
+  gap: 6px;
+  padding: 7px 10px;
+  border-radius: 999px;
+  background: var(--card);
+  border: 1px solid var(--border-strong);
+  box-shadow: 0 8px 28px rgba(15, 23, 42, 0.24);
+  opacity: 0.94;
+  max-width: calc(100vw - 24px);
+  overflow-x: auto;
+}
+.fs-btn {
+  min-height: 38px;
+  min-width: 38px;
+  padding: 6px 11px;
+  border-radius: 999px;
+  border: 1px solid var(--border);
+  background: var(--surface);
+  color: var(--fg);
+  font-size: 13px;
+  font-weight: 700;
+  cursor: pointer;
+  white-space: nowrap;
+}
+.fs-btn:hover {
+  border-color: var(--primary);
+}
+.fs-btn.fs-btn-primary {
+  background: var(--primary);
+  color: var(--primary-fg);
+  border-color: var(--primary);
+  padding: 6px 14px;
+}
+.fs-btn.fs-btn-exit {
+  border-color: var(--primary);
+  color: var(--primary);
+  background: var(--primary-soft);
+}
+.fs-btn.toggle-on {
+  background: var(--primary-soft-strong);
+  border-color: var(--primary);
+  color: var(--primary);
+}
+.fs-btn:disabled {
+  opacity: 0.4;
+  cursor: not-allowed;
+}
+
+/* True Sheet-Music Full-Screen Mode (Maximizes 12.4" Xiaomi Pad viewing) */
+body.sheet-fullscreen .sidebar,
+body.sheet-fullscreen .sidebar-backdrop,
+body.sheet-fullscreen .toolbar,
+body.sheet-fullscreen .toolbar-mini,
+body.sheet-fullscreen .tip-box,
+body.sheet-fullscreen .song-nav,
+body.sheet-fullscreen .song-subtitle,
+body.sheet-fullscreen .stage-badge,
+body.sheet-fullscreen #scoreFullscreenBtn {
+  display: none !important;
+}
+body.sheet-fullscreen .keyboard-dock {
+  display: none !important;
+}
+body.sheet-fullscreen.fs-show-keyboard .keyboard-dock {
+  display: flex !important;
+}
+body.sheet-fullscreen .score-scroll {
+  padding: 8px 12px 76px;
+}
+body.sheet-fullscreen.fs-show-keyboard .score-scroll {
+  padding: 8px 12px 76px;
+}
+body.sheet-fullscreen .score-panel {
+  max-width: none;
+  padding: 12px 18px;
+  gap: 10px;
+  border-radius: 10px;
+}
+body.sheet-fullscreen .score-header {
+  padding-bottom: 8px;
+  gap: 8px;
+  align-items: center;
+}
+body.sheet-fullscreen .song-title {
+  font-size: 18px;
+}
+body.sheet-fullscreen .status-toggle-btn {
+  min-height: 34px;
+  padding: 5px 12px;
+  font-size: 12px;
+}
+body.sheet-fullscreen .fs-floating-bar {
+  display: flex;
+}
+body.sheet-fullscreen.fs-show-keyboard .fs-floating-bar {
+  bottom: calc(162px + env(safe-area-inset-bottom, 0px));
 }
 
 /* Xiaomi Pad 5 Pro 12.4" Landscape & Desktop Split-Pane (>= 768px) */

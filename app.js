@@ -1,7 +1,7 @@
 (function () {
   'use strict';
 
-  const APP_VERSION = '2.0.0';
+  const APP_VERSION = '3.0.0';
   const STORAGE_KEY_MASTERED = 'piano_studio_mastered_v2';
   const STORAGE_KEY_PREFS = 'piano_studio_prefs_v2';
   const LEGACY_MASTERED_KEY = 'piano_studio_mastered_v1';
@@ -257,7 +257,9 @@
     size: 'size-large',
     showFingerings: true,
     showAccompaniment: true,
-    theme: 'paper'
+    theme: 'paper',
+    toolbarCollapsed: false,
+    tipCollapsed: false
   };
   let prefs = Object.assign({}, defaultPrefs);
 
@@ -296,6 +298,7 @@
   let wakeLockSentinel = null;
   let wakeLockEnabled = false;
   let waitingSW = null;
+  let enteredNativeFS = false;
 
   // Map pitchId -> DOM element for O(1) lookup without CSS.escape
   const keyElMap = new Map();
@@ -685,6 +688,10 @@
 
     document.getElementById('prevSongBtn').disabled = currentSongIdx === 0;
     document.getElementById('nextSongBtn').disabled = currentSongIdx === SONGS.length - 1;
+    const fsPrev = document.getElementById('fsPrevBtn');
+    const fsNext = document.getElementById('fsNextBtn');
+    if (fsPrev) fsPrev.disabled = currentSongIdx === 0;
+    if (fsNext) fsNext.disabled = currentSongIdx === SONGS.length - 1;
     currentPlayingMeasureIdx = 0;
     document.getElementById('liveNoteHint').textContent = '点任意音符或按播放查看';
 
@@ -706,6 +713,15 @@
   // =========================================================================
   // 10. PLAYBACK ENGINE (SPLIT CHORDS, LOOP, SAMPLE-ACCURATE METRONOME)
   // =========================================================================
+  function updatePlayButtons(playing) {
+    const mainBtn = document.getElementById('playPauseBtn');
+    const miniBtn = document.getElementById('miniPlayBtn');
+    const fsBtn = document.getElementById('fsPlayBtn');
+    if (mainBtn) mainBtn.textContent = playing ? '⏹ 停止播放' : '▶ 播放跟弹';
+    if (miniBtn) miniBtn.textContent = playing ? '⏹ 停止' : '▶ 播放';
+    if (fsBtn) fsBtn.textContent = playing ? '⏹ 停止' : '▶ 播放';
+  }
+
   function clearPlaybackVisuals() {
     document.querySelectorAll('.playing-measure').forEach((el) => el.classList.remove('playing-measure'));
     document.querySelectorAll('.active-note').forEach((el) => el.classList.remove('active-note'));
@@ -723,7 +739,7 @@
       try { window.speechSynthesis.cancel(); } catch (e) {}
     }
     clearPlaybackVisuals();
-    document.getElementById('playPauseBtn').textContent = '▶ 播放跟弹';
+    updatePlayButtons(false);
 
     if (!keepMetronome && metronomeEnabled) {
       startStandaloneMetronome();
@@ -760,7 +776,7 @@
 
     isPlaying = true;
     currentPlayingMeasureIdx = startIdx;
-    document.getElementById('playPauseBtn').textContent = '⏹ 停止播放';
+    updatePlayButtons(true);
 
     for (let mIdx = startIdx; mIdx < song.measures.length; mIdx++) {
       const m = song.measures[mIdx];
@@ -988,6 +1004,75 @@
   // =========================================================================
   // 13. APPLY PREFERENCES & WIRE EVENTS
   // =========================================================================
+  function setToolbarCollapsed(collapsed) {
+    const on = Boolean(collapsed);
+    document.body.classList.toggle('toolbar-collapsed', on);
+    prefs.toolbarCollapsed = on;
+    savePrefs();
+  }
+
+  function setTipCollapsed(collapsed) {
+    const on = Boolean(collapsed);
+    const tipBox = document.getElementById('tipBox');
+    const tipHeaderBtn = document.getElementById('tipHeaderBtn');
+    const tipToggleLabel = document.getElementById('tipToggleLabel');
+    if (tipBox) tipBox.classList.toggle('tip-collapsed', on);
+    if (tipHeaderBtn) tipHeaderBtn.setAttribute('aria-expanded', on ? 'false' : 'true');
+    if (tipToggleLabel) tipToggleLabel.textContent = on ? '▾ 展开' : '▴ 收起';
+    prefs.tipCollapsed = on;
+    savePrefs();
+  }
+
+  function setSheetFullscreen(on, skipNative) {
+    const active = Boolean(on);
+    document.body.classList.toggle('sheet-fullscreen', active);
+    if (!active) {
+      document.body.classList.remove('fs-show-keyboard');
+      const fsKbd = document.getElementById('fsKeyboardBtn');
+      if (fsKbd) fsKbd.classList.remove('toggle-on');
+    }
+    const fBtn = document.getElementById('focusModeBtn');
+    if (fBtn) {
+      fBtn.textContent = active ? '⛶ 退出全屏' : '⛶ 谱面全屏';
+      fBtn.classList.toggle('toggle-on', active);
+    }
+    const miniFs = document.getElementById('miniFullscreenBtn');
+    if (miniFs) miniFs.classList.toggle('toggle-on', active);
+
+    if (!skipNative) {
+      if (active && document.documentElement.requestFullscreen && !document.fullscreenElement) {
+        try {
+          const p = document.documentElement.requestFullscreen();
+          if (p && typeof p.then === 'function') {
+            p.then(() => { enteredNativeFS = true; }).catch(() => {});
+          } else {
+            enteredNativeFS = true;
+          }
+        } catch (e) {}
+      } else if (!active && document.fullscreenElement && document.exitFullscreen) {
+        enteredNativeFS = false;
+        try {
+          const p = document.exitFullscreen();
+          if (p && typeof p.catch === 'function') p.catch(() => {});
+        } catch (e) {}
+      }
+    }
+  }
+
+  function stepFontSize(delta) {
+    const sizes = ['size-normal', 'size-large', 'size-xlarge'];
+    const current = sizes.indexOf(prefs.size);
+    const baseIdx = current >= 0 ? current : 1;
+    const nextIdx = Math.max(0, Math.min(sizes.length - 1, baseIdx + delta));
+    const nextSize = sizes[nextIdx];
+    prefs.size = nextSize;
+    savePrefs();
+    document.getElementById('sizeSelect').value = nextSize;
+    const wrap = document.getElementById('scoreWrapper');
+    wrap.classList.remove('size-normal', 'size-large', 'size-xlarge');
+    wrap.classList.add(nextSize);
+  }
+
   function applyPrefsToUI() {
     document.body.setAttribute('data-theme', prefs.theme || 'paper');
     const themeBtn = document.getElementById('themeBtn');
@@ -1006,6 +1091,9 @@
     wrap.classList.toggle('hide-lyrics', prefs.displayMode === 'solfege');
     wrap.classList.toggle('hide-fingerings', !prefs.showFingerings);
     wrap.classList.toggle('hide-chords', !prefs.showAccompaniment);
+
+    document.body.classList.toggle('toolbar-collapsed', Boolean(prefs.toolbarCollapsed));
+    setTipCollapsed(Boolean(prefs.tipCollapsed));
 
     document.getElementById('versionLabel').textContent = 'v' + APP_VERSION;
 
@@ -1078,10 +1166,58 @@
       }
     });
 
-    document.getElementById('focusModeBtn').addEventListener('click', (e) => {
-      const on = document.body.classList.toggle('focus-mode');
-      e.currentTarget.textContent = on ? '📖 退出专注' : '📖 专注谱架';
-      e.currentTarget.classList.toggle('toggle-on', on);
+    document.getElementById('collapseToolbarBtn').addEventListener('click', () => setToolbarCollapsed(true));
+    document.getElementById('expandToolbarBtn').addEventListener('click', () => setToolbarCollapsed(false));
+
+    const sidebar = document.getElementById('sidebar');
+    document.getElementById('miniSidebarBtn').addEventListener('click', () => {
+      sidebar.classList.toggle('collapsed');
+    });
+    document.getElementById('miniPlayBtn').addEventListener('click', () => {
+      if (isPlaying) stopPlayback(false);
+      else playFromMeasure(0);
+    });
+    document.getElementById('miniStopBtn').addEventListener('click', () => stopPlayback(false));
+    document.getElementById('miniFullscreenBtn').addEventListener('click', () => {
+      setSheetFullscreen(!document.body.classList.contains('sheet-fullscreen'));
+    });
+
+    document.getElementById('focusModeBtn').addEventListener('click', () => {
+      setSheetFullscreen(!document.body.classList.contains('sheet-fullscreen'));
+    });
+    document.getElementById('scoreFullscreenBtn').addEventListener('click', () => {
+      setSheetFullscreen(true);
+    });
+
+    document.getElementById('tipHeaderBtn').addEventListener('click', () => {
+      const tipBox = document.getElementById('tipBox');
+      setTipCollapsed(!tipBox.classList.contains('tip-collapsed'));
+    });
+
+    document.getElementById('fsPlayBtn').addEventListener('click', () => {
+      if (isPlaying) stopPlayback(false);
+      else playFromMeasure(0);
+    });
+    document.getElementById('fsPrevBtn').addEventListener('click', () => selectSong(currentSongIdx - 1));
+    document.getElementById('fsNextBtn').addEventListener('click', () => selectSong(currentSongIdx + 1));
+    document.getElementById('fsFontDownBtn').addEventListener('click', () => stepFontSize(-1));
+    document.getElementById('fsFontUpBtn').addEventListener('click', () => stepFontSize(1));
+    const dock = document.getElementById('keyboardDock');
+    document.getElementById('fsKeyboardBtn').addEventListener('click', (e) => {
+      const showing = document.body.classList.toggle('fs-show-keyboard');
+      e.currentTarget.classList.toggle('toggle-on', showing);
+      if (showing) {
+        dock.classList.remove('collapsed');
+        document.getElementById('toggleKeyboardBtn').textContent = '收起琴键';
+      }
+    });
+    document.getElementById('fsExitBtn').addEventListener('click', () => setSheetFullscreen(false));
+
+    document.addEventListener('fullscreenchange', () => {
+      if (!document.fullscreenElement && enteredNativeFS && document.body.classList.contains('sheet-fullscreen')) {
+        enteredNativeFS = false;
+        setSheetFullscreen(false, true);
+      }
     });
 
     document.getElementById('themeBtn').addEventListener('click', () => {
@@ -1100,13 +1236,9 @@
       }
     });
 
-    const sidebar = document.getElementById('sidebar');
     document.getElementById('toggleSidebarBtn').addEventListener('click', () => {
-      if (document.body.classList.contains('focus-mode')) {
-        document.body.classList.remove('focus-mode');
-        const fBtn = document.getElementById('focusModeBtn');
-        fBtn.textContent = '📖 专注谱架';
-        fBtn.classList.remove('toggle-on');
+      if (document.body.classList.contains('sheet-fullscreen')) {
+        setSheetFullscreen(false);
         sidebar.classList.remove('collapsed');
       } else {
         sidebar.classList.toggle('collapsed');
@@ -1119,7 +1251,6 @@
       sidebar.classList.add('collapsed');
     });
 
-    const dock = document.getElementById('keyboardDock');
     document.getElementById('toggleKeyboardBtn').addEventListener('click', (e) => {
       const collapsed = dock.classList.toggle('collapsed');
       e.currentTarget.textContent = collapsed ? '展开琴键' : '收起琴键';
@@ -1177,10 +1308,21 @@
     });
 
     document.getElementById('checkUpdateBtn').addEventListener('click', () => checkForUpdate(true));
-    document.getElementById('applyUpdateBtn').addEventListener('click', () => {
+    document.getElementById('applyUpdateBtn').addEventListener('click', async () => {
       if (waitingSW) {
         waitingSW.postMessage({ type: 'SKIP_WAITING' });
       } else {
+        try {
+          if (window.__swReg && typeof window.__swReg.update === 'function') {
+            await window.__swReg.update();
+          }
+          if ('caches' in window) {
+            const keys = await caches.keys();
+            await Promise.all(
+              keys.filter((k) => k.startsWith('piano-studio-')).map((k) => caches.delete(k))
+            );
+          }
+        } catch (e) {}
         location.reload();
       }
     });
@@ -1193,7 +1335,10 @@
   window.__pianoDebug = {
     getActiveOscCount: () => activeOscillators.size,
     isPlaying: () => isPlaying,
+    isFullscreen: () => document.body.classList.contains('sheet-fullscreen'),
+    isToolbarCollapsed: () => document.body.classList.contains('toolbar-collapsed'),
     getSongCount: () => SONGS.length,
+    getSongIds: () => SONGS.map((s) => s.id),
     getCurrentSongId: () => (SONGS[currentSongIdx] ? SONGS[currentSongIdx].id : null),
     selectSongByIndex: (idx) => selectSong(idx)
   };
