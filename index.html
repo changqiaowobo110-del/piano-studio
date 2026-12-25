@@ -6,7 +6,7 @@
   <meta name="theme-color" content="#2563eb" />
   <meta name="mobile-web-app-capable" content="yes" />
   <meta name="apple-mobile-web-app-capable" content="yes" />
-  <title>小白练琴工作台 · 50首入门简谱</title>
+  <title>小白练琴工作台 · 100首入门简谱</title>
   <link rel="manifest" href="./manifest.json" />
   <link rel="icon" href="./icon.svg" type="image/svg+xml" />
   <link rel="apple-touch-icon" href="./icon-192.png" />
@@ -36,7 +36,7 @@
             <span class="brand-icon" aria-hidden="true">🎹</span>
             <div style="min-width:0;">
               <h1 class="brand-title">小白练琴工作台</h1>
-              <p class="brand-sub">全白键简谱 · 唱谱跟弹</p>
+              <p class="brand-sub">全白键简谱 · 原调唱谱</p>
             </div>
           </div>
           <button id="closeSidebarBtn" type="button" class="sidebar-close-btn">收起</button>
@@ -47,15 +47,17 @@
             id="searchInput"
             type="text"
             class="search-input"
-            placeholder="搜歌名、歌词（如：茉莉花）"
+            placeholder="搜歌名、歌词、风格（如：送别）"
             autocomplete="off"
           />
           <button id="searchClearBtn" type="button" class="search-clear hidden" aria-label="清除搜索">×</button>
         </div>
 
         <div id="stageFilters" class="filter-row"></div>
+        <div id="categoryFilters" class="filter-row"></div>
         <div id="progressFilters" class="filter-row">
-          <button type="button" data-progress="all" class="pill-btn progress-btn active">全部进度</button>
+          <button type="button" data-progress="all" class="pill-btn progress-btn active">全部</button>
+          <button type="button" data-progress="fav" class="pill-btn progress-btn">⭐ 正在练</button>
           <button type="button" data-progress="todo" class="pill-btn progress-btn">未掌握</button>
           <button type="button" data-progress="done" class="pill-btn progress-btn">已掌握</button>
         </div>
@@ -65,8 +67,8 @@
 
       <div class="sidebar-footer">
         <div class="footer-stats">
-          <span id="masteredCount">已掌握：0 / 50 首</span>
-          <span id="versionLabel" class="version-tag">v3.0.0</span>
+          <span id="masteredCount">已掌握：0 / 100 首</span>
+          <span id="versionLabel" class="version-tag">v4.0.0</span>
         </div>
         <div class="footer-actions">
           <button id="checkUpdateBtn" type="button" class="footer-btn">🔄 检查更新</button>
@@ -85,6 +87,7 @@
           <button id="miniSidebarBtn" type="button" class="ctrl-btn mini-btn">☰ 目录</button>
           <button id="miniPlayBtn" type="button" class="ctrl-btn primary mini-btn">▶ 播放</button>
           <button id="miniStopBtn" type="button" class="ctrl-btn mini-btn" aria-label="停止">⏹</button>
+          <button id="miniSingBtn" type="button" class="ctrl-btn mini-btn toggle-on" title="切换原调唱谱模式">🎤 唱</button>
         </div>
         <div class="toolbar-group">
           <button id="miniFullscreenBtn" type="button" class="ctrl-btn mini-btn">⛶ 谱面全屏</button>
@@ -100,7 +103,7 @@
           <button id="stopBtn" type="button" class="ctrl-btn">⏹ 停止</button>
           <button id="loopBtn" type="button" class="ctrl-btn" title="整曲自动循环播放">🔁 循环：关</button>
           <button id="metronomeBtn" type="button" class="ctrl-btn" title="节拍器（高精度 Web Audio）">⏱️ 节拍器：关</button>
-          <button id="voiceSingBtn" type="button" class="ctrl-btn" title="开启后慢速跟弹或点音符时语音唱出哆来咪发嗦">🗣️ 唱谱语音：关</button>
+          <button id="singModeBtn" type="button" class="ctrl-btn toggle-on" title="切换原调唱谱：钢琴+唱 / 纯人声 / 关闭">🎤 唱谱：钢琴+唱</button>
         </div>
 
         <div class="toolbar-group">
@@ -155,17 +158,19 @@
             <div class="score-title-block">
               <div class="score-badges">
                 <span id="songNumBadge" class="song-num-badge">01</span>
-                <h2 id="songTitle" class="song-title">玛丽有只小羊羔 (Mary Had a Little Lamb)</h2>
+                <h2 id="songTitle" class="song-title">热十字面包 (Hot Cross Buns)</h2>
                 <span id="songStageBadge" class="stage-badge">第一阶 · 五指入门</span>
+                <span id="songCatBadge" class="stage-badge">儿歌</span>
               </div>
               <p id="songSubtitle" class="song-subtitle"></p>
             </div>
             <div class="score-meta-block">
               <div class="score-meta-text">
-                <div id="songMeta">1=C · 4/4 · ♩=100</div>
+                <div id="songMeta">1=C · 4/4 · ♩=96</div>
                 <div id="songStars">难度 ★☆☆☆☆</div>
               </div>
               <button id="scoreFullscreenBtn" type="button" class="status-toggle-btn no-print" title="一键全屏看谱">⛶ 谱面全屏</button>
+              <button id="favToggleBtn" type="button" class="status-toggle-btn no-print" title="加入「正在练」清单">☆ 正在练</button>
               <button id="statusToggleBtn" type="button" class="status-toggle-btn no-print">☆ 标记已掌握</button>
             </div>
           </div>
@@ -178,7 +183,7 @@
             <div class="tip-body">
               <p id="songTip" class="tip-text"></p>
               <p class="tip-hint no-print">
-                💡 <strong>互动技巧</strong>：点击任意<strong>音符</strong>即可听音 + 高亮手指与琴键；点击小节左上角<strong>蓝色和弦</strong>可从该小节开始跟弹；<strong>0</strong> 表示休止停顿。
+                💡 <strong>互动技巧</strong>：开启「<strong>🎤 唱谱</strong>」后可按原曲音高与拍子唱出哆来咪发嗦，支持钢琴+唱谱或纯人声清唱；点击任意<strong>音符</strong>即可听音跟唱 + 高亮手指与琴键；点击小节左上角<strong>蓝色和弦</strong>可从该小节开始跟弹；<strong>0</strong> 表示休止停顿。
               </p>
             </div>
           </div>
@@ -223,6 +228,7 @@
   <!-- FLOATING FULL-SCREEN CONTROL DOCK -->
   <div id="fsFloatingBar" class="fs-floating-bar no-print" role="toolbar" aria-label="全屏看谱控制栏">
     <button id="fsPlayBtn" type="button" class="fs-btn fs-btn-primary">▶ 播放</button>
+    <button id="fsSingBtn" type="button" class="fs-btn toggle-on" title="切换原调唱谱（钢琴+唱 / 纯人声 / 关闭）">🎤 唱</button>
     <button id="fsPrevBtn" type="button" class="fs-btn" title="上一首">←</button>
     <button id="fsNextBtn" type="button" class="fs-btn" title="下一首">→</button>
     <button id="fsFontDownBtn" type="button" class="fs-btn" title="缩小字号">A-</button>

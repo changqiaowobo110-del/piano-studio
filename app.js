@@ -1,12 +1,36 @@
 (function () {
   'use strict';
 
-  const APP_VERSION = '3.0.0';
+  const APP_VERSION = '4.0.0';
   const STORAGE_KEY_MASTERED = 'piano_studio_mastered_v2';
   const STORAGE_KEY_PREFS = 'piano_studio_prefs_v2';
+  const STORAGE_KEY_FAVORITES = 'piano_studio_favorites_v1';
   const LEGACY_MASTERED_KEY = 'piano_studio_mastered_v1';
 
   const SONGS = Array.isArray(window.PIANO_SONGS) ? window.PIANO_SONGS : [];
+
+  const CATEGORY_LABELS = {
+    all: '全风格',
+    kids: '儿歌',
+    chinese: '中文',
+    world: '民谣',
+    classic: '古典'
+  };
+
+  // Pre-build lowercase search index once on startup for instant filtering at 100+ songs
+  const SEARCH_INDEX = SONGS.map((s) => {
+    const lyricsAll = (s.measures || [])
+      .flatMap((m) => (m.notes || []).map((n) => n.l || ''))
+      .join('');
+    return [
+      s.num || '',
+      s.title || '',
+      s.subtitle || '',
+      s.stage || '',
+      CATEGORY_LABELS[s.category] || '',
+      lyricsAll
+    ].join(' ').toLowerCase();
+  });
 
   // =========================================================================
   // 1. CONSTANTS & MUSICAL TABLES (15 white keys: 5, .. 5')
@@ -183,53 +207,253 @@
   }
 
   // =========================================================================
-  // 3. ANDROID-SAFE VOICE SOLFEGE (speechSynthesis)
+  // 3. BUILT-IN MELODIC FORMANT SOLFEGE SINGING ENGINE (Scheme A)
+  //    Synthesizes 哆/来/咪/发/嗦/拉/西 at exact melody pitch & duration
+  //    using glottal excitation + 3 parallel bandpass formants + consonants.
   // =========================================================================
-  let voiceSingEnabled = false;
-  let zhVoice = null;
+  const SOLFEGE_FORMANTS = {
+    '1': { consonant: 'd', start: [340, 1550, 2450], vowel: [460, 860, 2500], gains: [1.0, 0.55, 0.16], q: [7, 9, 12] },
+    '2': { consonant: 'l', start: [380, 1450, 2550], vowel: [760, 1260, 2600], endGlide: [420, 2100, 2850], gains: [1.0, 0.72, 0.22], q: [7, 9, 12] },
+    '3': { consonant: 'm', start: [300, 1200, 2600], vowel: [300, 2320, 3050], gains: [0.85, 0.80, 0.30], q: [8, 11, 13] },
+    '4': { consonant: 'f', start: [620, 1150, 2500], vowel: [750, 1220, 2550], gains: [1.0, 0.68, 0.20], q: [7, 9, 12] },
+    '5': { consonant: 's', start: [400, 920, 2480], vowel: [450, 840, 2480], gains: [1.0, 0.55, 0.16], q: [7, 9, 12] },
+    '6': { consonant: 'l', start: [360, 1450, 2520], vowel: [730, 1180, 2520], gains: [1.0, 0.68, 0.20], q: [7, 9, 12] },
+    '7': { consonant: 'x', start: [300, 2100, 2950], vowel: [300, 2300, 3020], gains: [0.85, 0.80, 0.30], q: [8, 11, 13] }
+  };
 
-  function loadZhVoice() {
-    if (!('speechSynthesis' in window)) return;
-    try {
-      const voices = window.speechSynthesis.getVoices() || [];
-      zhVoice = voices.find((v) => v.lang && v.lang.toLowerCase().startsWith('zh-cn'))
-        || voices.find((v) => v.lang && v.lang.toLowerCase().startsWith('zh'))
-        || null;
-    } catch (e) {}
+  let cachedNoiseBuffer = null;
+  function getNoiseBuffer(ctx) {
+    if (cachedNoiseBuffer) return cachedNoiseBuffer;
+    const len = Math.max(1, Math.floor(ctx.sampleRate * 0.25));
+    const buf = ctx.createBuffer(1, len, ctx.sampleRate);
+    const data = buf.getChannelData(0);
+    for (let i = 0; i < len; i++) {
+      data[i] = Math.random() * 2 - 1;
+    }
+    cachedNoiseBuffer = buf;
+    return buf;
   }
-  if ('speechSynthesis' in window) {
-    loadZhVoice();
-    if (typeof window.speechSynthesis.addEventListener === 'function') {
-      window.speechSynthesis.addEventListener('voiceschanged', loadZhVoice);
-    } else {
-      window.speechSynthesis.onvoiceschanged = loadZhVoice;
+
+  function trackPlaybackSource(node, isPlayback, onCleanup) {
+    if (!isPlayback) return;
+    activeOscillators.add(node);
+    node.onended = () => {
+      activeOscillators.delete(node);
+      if (onCleanup) onCleanup();
+    };
+  }
+
+  function playSolfegeVoice(baseDigit, freq, durationSec, volume, startTime, isPlayback) {
+    const ctx = getAudioCtx();
+    const spec = SOLFEGE_FORMANTS[baseDigit];
+    if (!ctx || !freq || !spec) return;
+
+    const now = startTime !== null && startTime !== undefined ? startTime : ctx.currentTime;
+    const safeDur = Math.max(0.11, durationSec || 0.45);
+    const safeVol = Math.max(0.001, volume || 0.26);
+    const dest = isPlayback ? getPlaybackBus(ctx) : ctx.destination;
+
+    // Glottal source (sawtooth + soft detuned triangle) -> gentle lowpass
+    const osc1 = ctx.createOscillator();
+    const osc2 = ctx.createOscillator();
+    const osc2Gain = ctx.createGain();
+    const glottalLP = ctx.createBiquadFilter();
+    const voiceGain = ctx.createGain();
+
+    osc1.type = 'sawtooth';
+    osc2.type = 'triangle';
+    osc1.frequency.setValueAtTime(freq, now);
+    osc2.frequency.setValueAtTime(freq, now);
+    osc2.detune.setValueAtTime(4, now);
+    osc2Gain.gain.setValueAtTime(0.42, now);
+
+    glottalLP.type = 'lowpass';
+    glottalLP.frequency.setValueAtTime(3800, now);
+    glottalLP.Q.setValueAtTime(0.7, now);
+
+    osc1.connect(glottalLP);
+    osc2.connect(osc2Gain);
+    osc2Gain.connect(glottalLP);
+
+    // Subtle fundamental warmth path
+    const warmthLP = ctx.createBiquadFilter();
+    const warmthGain = ctx.createGain();
+    warmthLP.type = 'lowpass';
+    warmthLP.frequency.setValueAtTime(520, now);
+    warmthGain.gain.setValueAtTime(0.15, now);
+    glottalLP.connect(warmthLP);
+    warmthLP.connect(warmthGain);
+    warmthGain.connect(voiceGain);
+
+    // 3 parallel bandpass formant resonators
+    const formants = [];
+    const formGains = [];
+    const attackEnd = now + Math.min(0.05, safeDur * 0.25);
+    const glideStart = now + Math.max(0.08, safeDur * 0.62);
+    const glideEnd = now + Math.max(glideStart - now + 0.02, safeDur * 0.94);
+
+    for (let i = 0; i < 3; i++) {
+      const f = ctx.createBiquadFilter();
+      const g = ctx.createGain();
+      f.type = 'bandpass';
+      f.Q.setValueAtTime(spec.q[i], now);
+      f.frequency.setValueAtTime(spec.start[i], now);
+      f.frequency.exponentialRampToValueAtTime(Math.max(80, spec.vowel[i]), attackEnd);
+      if (spec.endGlide && glideEnd > glideStart) {
+        f.frequency.setValueAtTime(Math.max(80, spec.vowel[i]), glideStart);
+        f.frequency.exponentialRampToValueAtTime(Math.max(80, spec.endGlide[i]), glideEnd);
+      }
+      g.gain.setValueAtTime(spec.gains[i], now);
+      glottalLP.connect(f);
+      f.connect(g);
+      g.connect(voiceGain);
+      formants.push(f);
+      formGains.push(g);
+    }
+
+    // Main vocal amplitude envelope (strictly positive for exponentialRamp)
+    const ampAttack = Math.min(0.032, safeDur * 0.22);
+    const sustainPeak = Math.max(0.0002, safeVol * 0.86);
+    const releaseStart = Math.max(now + ampAttack + 0.01, now + safeDur * 0.78);
+    voiceGain.gain.setValueAtTime(0.0001, now);
+    voiceGain.gain.linearRampToValueAtTime(safeVol, now + ampAttack);
+    voiceGain.gain.setValueAtTime(sustainPeak, releaseStart);
+    voiceGain.gain.exponentialRampToValueAtTime(0.0001, now + safeDur);
+    voiceGain.connect(dest);
+
+    // Optional natural vibrato on longer held notes (>= 0.38s)
+    let lfo = null;
+    let lfoGain = null;
+    const stopAt = now + safeDur + 0.04;
+    if (safeDur >= 0.38) {
+      lfo = ctx.createOscillator();
+      lfoGain = ctx.createGain();
+      lfo.type = 'sine';
+      lfo.frequency.setValueAtTime(5.4, now);
+      const vibStart = now + 0.20;
+      const vibPeak = Math.min(now + 0.48, now + safeDur * 0.85);
+      lfoGain.gain.setValueAtTime(0.0001, now);
+      lfoGain.gain.setValueAtTime(0.0001, vibStart);
+      if (vibPeak > vibStart) {
+        lfoGain.gain.linearRampToValueAtTime(freq * 0.0045, vibPeak);
+      }
+      lfo.connect(lfoGain);
+      lfoGain.connect(osc1.frequency);
+      lfoGain.connect(osc2.frequency);
+      trackPlaybackSource(lfo, isPlayback, () => {
+        try { lfo.disconnect(); lfoGain.disconnect(); } catch (e) {}
+      });
+      lfo.start(now);
+      lfo.stop(stopAt);
+    }
+
+    const cleanupMain = () => {
+      activeOscillators.delete(osc1);
+      activeOscillators.delete(osc2);
+      try {
+        osc1.disconnect();
+        osc2.disconnect();
+        osc2Gain.disconnect();
+        glottalLP.disconnect();
+        warmthLP.disconnect();
+        warmthGain.disconnect();
+        formants.forEach((f) => f.disconnect());
+        formGains.forEach((g) => g.disconnect());
+        voiceGain.disconnect();
+      } catch (e) {}
+    };
+
+    if (isPlayback) {
+      activeOscillators.add(osc1);
+      activeOscillators.add(osc2);
+      osc1.onended = cleanupMain;
+    }
+
+    osc1.start(now);
+    osc2.start(now);
+    osc1.stop(stopAt);
+    osc2.stop(stopAt);
+
+    // Consonant transient cue for clear syllable articulation (哆/咪/发/嗦/西)
+    const cons = spec.consonant;
+    if (cons === 'd' || cons === 'f' || cons === 's' || cons === 'x') {
+      const cfg = {
+        d: { freq: 1800, q: 1.5, dur: 0.022, gain: 0.10 },
+        f: { freq: 3200, q: 0.9, dur: 0.048, gain: 0.085 },
+        s: { freq: 5600, q: 1.8, dur: 0.056, gain: 0.105 },
+        x: { freq: 4400, q: 2.0, dur: 0.058, gain: 0.105 }
+      }[cons];
+      const noiseSrc = ctx.createBufferSource();
+      noiseSrc.buffer = getNoiseBuffer(ctx);
+      const nFilter = ctx.createBiquadFilter();
+      nFilter.type = 'bandpass';
+      nFilter.frequency.setValueAtTime(cfg.freq, now);
+      nFilter.Q.setValueAtTime(cfg.q, now);
+      const nGain = ctx.createGain();
+      nGain.gain.setValueAtTime(0.0001, now);
+      nGain.gain.linearRampToValueAtTime(cfg.gain * safeVol, now + 0.006);
+      nGain.gain.exponentialRampToValueAtTime(0.0001, now + cfg.dur);
+      noiseSrc.connect(nFilter);
+      nFilter.connect(nGain);
+      nGain.connect(dest);
+      trackPlaybackSource(noiseSrc, isPlayback, () => {
+        try { noiseSrc.disconnect(); nFilter.disconnect(); nGain.disconnect(); } catch (e) {}
+      });
+      noiseSrc.start(now);
+      noiseSrc.stop(now + cfg.dur + 0.02);
+    } else if (cons === 'm') {
+      const nasalOsc = ctx.createOscillator();
+      const nasalGain = ctx.createGain();
+      nasalOsc.type = 'sine';
+      nasalOsc.frequency.setValueAtTime(freq, now);
+      nasalGain.gain.setValueAtTime(0.0001, now);
+      nasalGain.gain.linearRampToValueAtTime(0.24 * safeVol, now + 0.012);
+      nasalGain.gain.exponentialRampToValueAtTime(0.0001, now + 0.048);
+      nasalOsc.connect(nasalGain);
+      nasalGain.connect(dest);
+      trackPlaybackSource(nasalOsc, isPlayback, () => {
+        try { nasalOsc.disconnect(); nasalGain.disconnect(); } catch (e) {}
+      });
+      nasalOsc.start(now);
+      nasalOsc.stop(now + 0.06);
     }
   }
 
-  function unlockSpeech() {
-    if (!('speechSynthesis' in window)) return;
-    try {
-      loadZhVoice();
-      const u = new SpeechSynthesisUtterance('');
-      u.volume = 0;
-      u.lang = 'zh-CN';
-      window.speechSynthesis.speak(u);
-    } catch (e) {}
+  function updateSingModeUI() {
+    const mode = prefs.singMode || 'mix';
+    const mainBtn = document.getElementById('singModeBtn');
+    const miniBtn = document.getElementById('miniSingBtn');
+    const fsBtn = document.getElementById('fsSingBtn');
+    if (mainBtn) {
+      mainBtn.textContent = mode === 'vocal' ? '🎤 唱谱：纯人声' : (mode === 'off' ? '🎤 唱谱：关' : '🎤 唱谱：钢琴+唱');
+      mainBtn.classList.toggle('toggle-on', mode !== 'off');
+    }
+    if (miniBtn) {
+      miniBtn.textContent = mode === 'vocal' ? '🎤 纯' : (mode === 'off' ? '🎤 关' : '🎤 唱');
+      miniBtn.classList.toggle('toggle-on', mode !== 'off');
+    }
+    if (fsBtn) {
+      fsBtn.textContent = mode === 'vocal' ? '🎤 纯' : (mode === 'off' ? '🔇' : '🎤 唱');
+      fsBtn.classList.toggle('toggle-on', mode !== 'off');
+    }
   }
 
-  function speakSolfege(solfegeChar, forceSpeak) {
-    if (!voiceSingEnabled || !('speechSynthesis' in window)) return;
-    if (!solfegeChar || solfegeChar === '—' || solfegeChar === '空') return;
-    if (!forceSpeak && voiceSingEnabled === false) return;
-    try {
-      window.speechSynthesis.cancel();
-      const u = new SpeechSynthesisUtterance(solfegeChar);
-      u.lang = 'zh-CN';
-      if (zhVoice) u.voice = zhVoice;
-      u.rate = 1.4;
-      u.volume = 0.85;
-      window.speechSynthesis.speak(u);
-    } catch (e) {}
+  function cycleSingMode() {
+    const order = ['mix', 'vocal', 'off'];
+    const cur = order.indexOf(prefs.singMode || 'mix');
+    const next = order[(cur + 1) % order.length];
+    prefs.singMode = next;
+    savePrefs();
+    updateSingModeUI();
+    const labelMap = {
+      mix: '已切换：钢琴 + 原调唱谱',
+      vocal: '已切换：纯人声原调唱谱',
+      off: '已关闭唱谱人声'
+    };
+    showToast(labelMap[next]);
+    if (isPlaying) {
+      playFromMeasure(currentPlayingMeasureIdx);
+    }
   }
 
   // =========================================================================
@@ -250,6 +474,19 @@
     } catch (e) {}
   }
 
+  let favoriteSet = new Set();
+  function loadFavorites() {
+    try {
+      const arr = JSON.parse(localStorage.getItem(STORAGE_KEY_FAVORITES) || '[]');
+      if (Array.isArray(arr)) favoriteSet = new Set(arr);
+    } catch (e) {}
+  }
+  function saveFavorites() {
+    try {
+      localStorage.setItem(STORAGE_KEY_FAVORITES, JSON.stringify([...favoriteSet]));
+    } catch (e) {}
+  }
+
   const defaultPrefs = {
     songId: SONGS[0] ? SONGS[0].id : '',
     speed: '0.75',
@@ -258,6 +495,7 @@
     showFingerings: true,
     showAccompaniment: true,
     theme: 'paper',
+    singMode: 'mix',
     toolbarCollapsed: false,
     tipCollapsed: false
   };
@@ -278,10 +516,12 @@
   }
 
   loadMastered();
+  loadFavorites();
   loadPrefs();
 
   let currentSongIdx = Math.max(0, SONGS.findIndex((s) => s.id === prefs.songId));
   let currentStageFilter = 'all';
+  let currentCategoryFilter = 'all';
   let currentProgressFilter = 'all';
   let currentSearch = '';
   let playbackTimers = [];
@@ -412,9 +652,13 @@
       keyEl.addEventListener('pointerdown', (e) => {
         e.preventDefault();
         ensureAudioReady().then(() => {
-          playTone(PITCH_FREQ[k.id], 0.52, 0.25, null, false);
+          if (prefs.singMode !== 'vocal') {
+            playTone(PITCH_FREQ[k.id], 0.52, prefs.singMode === 'mix' ? 0.20 : 0.25, null, false);
+          }
+          if (prefs.singMode !== 'off') {
+            playSolfegeVoice(k.label, PITCH_FREQ[k.id], 0.56, prefs.singMode === 'vocal' ? 0.34 : 0.26, null, false);
+          }
         });
-        speakSolfege(k.sol, true);
         highlightKeyAndFinger(k.id, null, k.sol);
       });
 
@@ -473,11 +717,13 @@
     const c1 = SONGS.filter((s) => s.stageNum === '1').length;
     const c2 = SONGS.filter((s) => s.stageNum === '2').length;
     const c3 = SONGS.filter((s) => s.stageNum === '3').length;
+    const c4 = SONGS.filter((s) => s.stageNum === '4').length;
     const defs = [
       { id: 'all', label: '全部 (' + SONGS.length + ')' },
-      { id: '1', label: '第一阶 (' + c1 + ')' },
-      { id: '2', label: '第二阶 (' + c2 + ')' },
-      { id: '3', label: '第三阶 (' + c3 + ')' }
+      { id: '1', label: '一阶 (' + c1 + ')' },
+      { id: '2', label: '二阶 (' + c2 + ')' },
+      { id: '3', label: '三阶 (' + c3 + ')' },
+      { id: '4', label: '四阶 (' + c4 + ')' }
     ];
     container.innerHTML = '';
     defs.forEach((d) => {
@@ -488,6 +734,47 @@
       btn.textContent = d.label;
       container.appendChild(btn);
     });
+  }
+
+  function renderCategoryFilters() {
+    const container = document.getElementById('categoryFilters');
+    if (!container) return;
+    const defs = [
+      { id: 'all', label: '全风格' },
+      { id: 'kids', label: '儿歌' },
+      { id: 'chinese', label: '中文' },
+      { id: 'world', label: '民谣' },
+      { id: 'classic', label: '古典' }
+    ];
+    container.innerHTML = '';
+    defs.forEach((d) => {
+      const btn = document.createElement('button');
+      btn.type = 'button';
+      btn.dataset.cat = d.id;
+      btn.className = 'pill-btn cat-btn' + (currentCategoryFilter === d.id ? ' active' : '');
+      btn.textContent = d.label;
+      container.appendChild(btn);
+    });
+  }
+
+  function updateFavoriteUI() {
+    const song = SONGS[currentSongIdx];
+    const isFav = song && favoriteSet.has(song.id);
+    const favBtn = document.getElementById('favToggleBtn');
+    if (favBtn) {
+      favBtn.textContent = isFav ? '⭐ 正在练中' : '☆ 正在练';
+      favBtn.classList.toggle('favorited', Boolean(isFav));
+    }
+    if (song) {
+      const favEl = document.querySelector('.song-item[data-song-id="' + song.id + '"] .song-item-fav');
+      if (favEl) {
+        favEl.textContent = isFav ? '⭐' : '';
+        favEl.title = isFav ? '正在练' : '';
+      }
+    }
+    if (currentProgressFilter === 'fav') {
+      renderSidebar();
+    }
   }
 
   function updateMasteredUI() {
@@ -506,7 +793,7 @@
         itemEl.title = isMastered ? '已掌握' : '练习中';
       }
     }
-    if (currentProgressFilter !== 'all') {
+    if (currentProgressFilter !== 'all' && currentProgressFilter !== 'fav') {
       renderSidebar();
     }
   }
@@ -516,29 +803,32 @@
     list.innerHTML = '';
     const q = currentSearch.trim().toLowerCase();
 
-    const filtered = SONGS.filter((s) => {
+    const filtered = SONGS.filter((s, idx) => {
       if (currentStageFilter !== 'all' && s.stageNum !== currentStageFilter) return false;
+      if (currentCategoryFilter !== 'all' && s.category !== currentCategoryFilter) return false;
       const done = masteredSet.has(s.id);
+      const fav = favoriteSet.has(s.id);
+      if (currentProgressFilter === 'fav' && !fav) return false;
       if (currentProgressFilter === 'todo' && done) return false;
       if (currentProgressFilter === 'done' && !done) return false;
       if (!q) return true;
-      const lyricsAll = s.measures.flatMap((m) => m.notes.map((n) => n.l || '')).join('');
-      return s.title.toLowerCase().includes(q)
-        || s.subtitle.toLowerCase().includes(q)
-        || s.num.includes(q)
-        || lyricsAll.toLowerCase().includes(q);
+      return SEARCH_INDEX[idx].includes(q);
     });
 
     if (filtered.length === 0) {
       const empty = document.createElement('div');
       empty.className = 'song-empty';
-      empty.textContent = '没有找到匹配的曲子';
+      empty.textContent = currentProgressFilter === 'fav'
+        ? '还没有加入「⭐ 正在练」的曲子，点曲名右侧的「☆ 正在练」添加吧'
+        : '没有找到匹配的曲子';
       list.appendChild(empty);
     } else {
       filtered.forEach((song) => {
         const idx = SONGS.findIndex((x) => x.id === song.id);
         const isCurrent = idx === currentSongIdx;
         const isMastered = masteredSet.has(song.id);
+        const isFav = favoriteSet.has(song.id);
+        const catText = CATEGORY_LABELS[song.category] || '';
 
         const btn = document.createElement('button');
         btn.type = 'button';
@@ -550,9 +840,12 @@
               '<span class="song-item-num">' + song.num + '</span>' +
               '<span class="song-item-title">' + escapeHTML(song.title) + '</span>' +
             '</div>' +
-            '<div class="song-item-meta">' + song.timeSig + ' · ' + song.stars + '</div>' +
+            '<div class="song-item-meta">' + (catText ? catText + ' · ' : '') + song.timeSig + ' · ' + song.stars + '</div>' +
           '</div>' +
-          '<span class="song-item-status" title="' + (isMastered ? '已掌握' : '练习中') + '">' + (isMastered ? '✅' : '○') + '</span>';
+          '<span class="song-item-badges">' +
+            '<span class="song-item-fav" title="' + (isFav ? '正在练' : '') + '">' + (isFav ? '⭐' : '') + '</span>' +
+            '<span class="song-item-status" title="' + (isMastered ? '已掌握' : '练习中') + '">' + (isMastered ? '✅' : '○') + '</span>' +
+          '</span>';
 
         btn.addEventListener('click', () => {
           selectSong(idx);
@@ -589,6 +882,8 @@
     document.getElementById('songNumBadge').textContent = song.num;
     document.getElementById('songTitle').textContent = song.title;
     document.getElementById('songStageBadge').textContent = song.stage;
+    const catBadge = document.getElementById('songCatBadge');
+    if (catBadge) catBadge.textContent = CATEGORY_LABELS[song.category] || '';
     document.getElementById('songSubtitle').textContent = song.subtitle;
     document.getElementById('songMeta').textContent = '1=C · ' + song.timeSig + ' · ♩=' + song.bpm;
     document.getElementById('songStars').textContent = '难度 ' + song.stars;
@@ -659,9 +954,13 @@
           if (!isSustain && !isRest && PITCH_FREQ[n.p]) {
             noteEl.addEventListener('click', () => {
               ensureAudioReady().then(() => {
-                playTone(PITCH_FREQ[n.p], 0.55, 0.25, null, false);
+                if (prefs.singMode !== 'vocal') {
+                  playTone(PITCH_FREQ[n.p], 0.55, prefs.singMode === 'mix' ? 0.20 : 0.25, null, false);
+                }
+                if (prefs.singMode !== 'off') {
+                  playSolfegeVoice(baseDigit, PITCH_FREQ[n.p], 0.58, prefs.singMode === 'vocal' ? 0.34 : 0.26, null, false);
+                }
               });
-              speakSolfege(solfege, true);
               highlightKeyAndFinger(n.p, n.f, solfege);
               document.querySelectorAll('.active-note').forEach((el) => el.classList.remove('active-note'));
               noteEl.classList.add('active-note');
@@ -696,6 +995,7 @@
     document.getElementById('liveNoteHint').textContent = '点任意音符或按播放查看';
 
     renderSidebar();
+    updateFavoriteUI();
     updateMasteredUI();
     document.getElementById('scoreWrapper').scrollTop = 0;
 
@@ -735,9 +1035,6 @@
     cancelAllPlaybackOscillators();
     isPlaying = false;
 
-    if ('speechSynthesis' in window) {
-      try { window.speechSynthesis.cancel(); } catch (e) {}
-    }
     clearPlaybackVisuals();
     updatePlayButtons(false);
 
@@ -806,13 +1103,14 @@
 
       // Schedule left-hand bass accompaniment (with split-measure chords support!)
       if (prefs.showAccompaniment) {
+        const chordVol = prefs.singMode === 'vocal' ? 0.09 : (prefs.singMode === 'mix' ? 0.10 : 0.12);
         const chordTokens = parseChordTokens(m.chord);
         if (chordTokens.length === 1) {
-          playTone(CHORD_BASS_FREQ[chordTokens[0]], mTotalBeats * beatSec * 0.92, 0.12, startAudioTime + mStartSec, true);
+          playTone(CHORD_BASS_FREQ[chordTokens[0]], mTotalBeats * beatSec * 0.92, chordVol, startAudioTime + mStartSec, true);
         } else if (chordTokens.length >= 2) {
           const halfBeats = mTotalBeats / 2;
-          playTone(CHORD_BASS_FREQ[chordTokens[0]], halfBeats * beatSec * 0.92, 0.12, startAudioTime + mStartSec, true);
-          playTone(CHORD_BASS_FREQ[chordTokens[1]], (mTotalBeats - halfBeats) * beatSec * 0.92, 0.12, startAudioTime + mStartSec + halfBeats * beatSec, true);
+          playTone(CHORD_BASS_FREQ[chordTokens[0]], halfBeats * beatSec * 0.92, chordVol, startAudioTime + mStartSec, true);
+          playTone(CHORD_BASS_FREQ[chordTokens[1]], (mTotalBeats - halfBeats) * beatSec * 0.92, chordVol, startAudioTime + mStartSec + halfBeats * beatSec, true);
         }
       }
 
@@ -851,7 +1149,12 @@
         const solfege = SOLFEGE_MAP[baseDigit] || '';
 
         if (freq) {
-          playTone(freq, noteDurSec * 0.92, 0.23, startAudioTime + noteStartSec, true);
+          if (prefs.singMode !== 'vocal') {
+            playTone(freq, noteDurSec * 0.92, prefs.singMode === 'mix' ? 0.17 : 0.23, startAudioTime + noteStartSec, true);
+          }
+          if (prefs.singMode !== 'off') {
+            playSolfegeVoice(baseDigit, freq, noteDurSec * 0.94, prefs.singMode === 'vocal' ? 0.32 : 0.26, startAudioTime + noteStartSec, true);
+          }
         }
 
         playbackTimers.push(setTimeout(() => {
@@ -860,10 +1163,6 @@
           const noteEl = document.querySelector('.jianpu-note[data-measure-idx="' + mIdx + '"][data-note-idx="' + nIdx + '"]');
           if (noteEl) noteEl.classList.add('active-note');
           highlightKeyAndFinger(n.p, n.f, solfege);
-          // Skip TTS during very fast passages (< 240ms) to avoid Android queue lag
-          if (noteDurSec >= 0.24) {
-            speakSolfege(solfege, false);
-          }
         }, noteStartSec * 1000));
 
         offsetSec += n.d * beatSec;
@@ -1094,6 +1393,7 @@
 
     document.body.classList.toggle('toolbar-collapsed', Boolean(prefs.toolbarCollapsed));
     setTipCollapsed(Boolean(prefs.tipCollapsed));
+    updateSingModeUI();
 
     document.getElementById('versionLabel').textContent = 'v' + APP_VERSION;
 
@@ -1118,12 +1418,7 @@
 
     document.getElementById('metronomeBtn').addEventListener('click', toggleMetronome);
 
-    document.getElementById('voiceSingBtn').addEventListener('click', (e) => {
-      voiceSingEnabled = !voiceSingEnabled;
-      if (voiceSingEnabled) unlockSpeech();
-      e.currentTarget.textContent = voiceSingEnabled ? '🗣️ 唱谱语音：开' : '🗣️ 唱谱语音：关';
-      e.currentTarget.classList.toggle('toggle-on', voiceSingEnabled);
-    });
+    document.getElementById('singModeBtn').addEventListener('click', cycleSingMode);
 
     document.getElementById('speedSelect').addEventListener('change', (e) => {
       prefs.speed = e.target.value;
@@ -1178,6 +1473,7 @@
       else playFromMeasure(0);
     });
     document.getElementById('miniStopBtn').addEventListener('click', () => stopPlayback(false));
+    document.getElementById('miniSingBtn').addEventListener('click', cycleSingMode);
     document.getElementById('miniFullscreenBtn').addEventListener('click', () => {
       setSheetFullscreen(!document.body.classList.contains('sheet-fullscreen'));
     });
@@ -1198,6 +1494,7 @@
       if (isPlaying) stopPlayback(false);
       else playFromMeasure(0);
     });
+    document.getElementById('fsSingBtn').addEventListener('click', cycleSingMode);
     document.getElementById('fsPrevBtn').addEventListener('click', () => selectSong(currentSongIdx - 1));
     document.getElementById('fsNextBtn').addEventListener('click', () => selectSong(currentSongIdx + 1));
     document.getElementById('fsFontDownBtn').addEventListener('click', () => stepFontSize(-1));
@@ -1279,6 +1576,14 @@
       renderSidebar();
     });
 
+    document.getElementById('categoryFilters').addEventListener('click', (e) => {
+      const btn = e.target.closest('.cat-btn');
+      if (!btn) return;
+      currentCategoryFilter = btn.dataset.cat;
+      renderCategoryFilters();
+      renderSidebar();
+    });
+
     document.getElementById('progressFilters').addEventListener('click', (e) => {
       const btn = e.target.closest('.progress-btn');
       if (!btn) return;
@@ -1287,6 +1592,16 @@
         b.classList.toggle('active', b.dataset.progress === currentProgressFilter);
       });
       renderSidebar();
+    });
+
+    // No-interruption favorite toggle!
+    document.getElementById('favToggleBtn').addEventListener('click', () => {
+      const song = SONGS[currentSongIdx];
+      if (!song) return;
+      if (favoriteSet.has(song.id)) favoriteSet.delete(song.id);
+      else favoriteSet.add(song.id);
+      saveFavorites();
+      updateFavoriteUI();
     });
 
     // No-interruption mastered toggle!
@@ -1337,6 +1652,9 @@
     isPlaying: () => isPlaying,
     isFullscreen: () => document.body.classList.contains('sheet-fullscreen'),
     isToolbarCollapsed: () => document.body.classList.contains('toolbar-collapsed'),
+    getSingMode: () => prefs.singMode || 'mix',
+    cycleSingMode: () => cycleSingMode(),
+    getFavoriteCount: () => favoriteSet.size,
     getSongCount: () => SONGS.length,
     getSongIds: () => SONGS.map((s) => s.id),
     getCurrentSongId: () => (SONGS[currentSongIdx] ? SONGS[currentSongIdx].id : null),
@@ -1346,6 +1664,7 @@
   // Boot
   applyPrefsToUI();
   renderStageFilters();
+  renderCategoryFilters();
   renderKeyboard();
   wireEvents();
   renderCurrentSong();

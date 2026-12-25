@@ -169,11 +169,11 @@ button, input, select {
 }
 
 .sidebar-header {
-  padding: 14px 14px 12px;
+  padding: 11px 12px 10px;
   border-bottom: 1px solid var(--border);
   display: flex;
   flex-direction: column;
-  gap: 10px;
+  gap: 7px;
 }
 
 .brand-row {
@@ -225,14 +225,14 @@ button, input, select {
 }
 .search-input {
   width: 100%;
-  padding: 9px 34px 9px 12px;
-  font-size: 13px;
+  padding: 8px 32px 8px 11px;
+  font-size: 12.5px;
   border-radius: 10px;
   border: 1px solid var(--border);
   background: var(--surface);
   color: var(--fg);
   outline: none;
-  min-height: 40px;
+  min-height: 38px;
 }
 .search-input:focus {
   border-color: var(--primary);
@@ -243,8 +243,8 @@ button, input, select {
 .search-clear {
   position: absolute;
   right: 6px;
-  width: 26px;
-  height: 26px;
+  width: 24px;
+  height: 24px;
   border: none;
   border-radius: 50%;
   background: var(--border);
@@ -261,18 +261,18 @@ button, input, select {
 .filter-row {
   display: flex;
   flex-wrap: wrap;
-  gap: 6px;
+  gap: 5px;
 }
 .pill-btn {
-  padding: 5px 10px;
+  padding: 4px 8px;
   border-radius: 999px;
   border: 1px solid var(--border);
   background: var(--surface);
   color: var(--fg);
-  font-size: 12px;
+  font-size: 11.5px;
   font-weight: 500;
   cursor: pointer;
-  min-height: 30px;
+  min-height: 28px;
   transition: background-color 0.12s ease, border-color 0.12s ease;
 }
 .pill-btn:hover {
@@ -348,6 +348,16 @@ button, input, select {
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
+}
+.song-item-badges {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  flex-shrink: 0;
+}
+.song-item-fav {
+  font-size: 13px;
+  line-height: 1;
 }
 .song-item-status {
   font-size: 14px;
@@ -625,6 +635,11 @@ button, input, select {
   border-color: var(--success);
   background: var(--success-soft);
   color: var(--success);
+}
+.status-toggle-btn.favorited {
+  border-color: var(--accent-amber);
+  background: var(--accent-amber-bg);
+  color: var(--accent-amber);
 }
 
 /* Tip Banner */
@@ -1122,6 +1137,8 @@ body.sheet-fullscreen .tip-box,
 body.sheet-fullscreen .song-nav,
 body.sheet-fullscreen .song-subtitle,
 body.sheet-fullscreen .stage-badge,
+body.sheet-fullscreen #songCatBadge,
+body.sheet-fullscreen #favToggleBtn,
 body.sheet-fullscreen #scoreFullscreenBtn {
   display: none !important;
 }

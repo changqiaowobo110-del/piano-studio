@@ -1,4 +1,4 @@
-const CACHE_NAME = 'piano-studio-v3.0.0';
+const CACHE_NAME = 'piano-studio-v4.0.0';
 const PRECACHE_URLS = [
   './',
   './index.html',
