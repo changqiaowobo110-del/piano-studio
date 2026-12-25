@@ -68,10 +68,11 @@
       <div class="sidebar-footer">
         <div class="footer-stats">
           <span id="masteredCount">已掌握：0 / 100 首</span>
-          <span id="versionLabel" class="version-tag">v4.0.0</span>
+          <span id="versionLabel" class="version-tag">v4.1.0</span>
         </div>
         <div class="footer-actions">
-          <button id="checkUpdateBtn" type="button" class="footer-btn">🔄 检查更新</button>
+          <button id="syncCodeBtn" type="button" class="footer-btn" title="免注册多端同步「已掌握」与「正在练」进度">🔗 同步码</button>
+          <button id="checkUpdateBtn" type="button" class="footer-btn">🔄 更新</button>
           <button id="printBtn" type="button" class="footer-btn">🖨️ 打印</button>
         </div>
       </div>
@@ -235,6 +236,41 @@
     <button id="fsFontUpBtn" type="button" class="fs-btn" title="放大字号">A+</button>
     <button id="fsKeyboardBtn" type="button" class="fs-btn" title="显示/隐藏底部琴键">🎹</button>
     <button id="fsExitBtn" type="button" class="fs-btn fs-btn-exit">✕ 退出全屏</button>
+  </div>
+
+  <!-- PROGRESS SYNC CODE MODAL (Registration-Free Cross-Device Sync) -->
+  <div id="syncModal" class="sync-modal-backdrop no-print hidden" role="dialog" aria-modal="true" aria-labelledby="syncModalTitle">
+    <div class="sync-modal">
+      <div class="sync-modal-header">
+        <h3 id="syncModalTitle" class="sync-modal-title">🔗 进度同步码（免注册多端同步）</h3>
+        <button id="closeSyncModalBtn" type="button" class="sync-close-btn" aria-label="关闭">✕</button>
+      </div>
+      <div class="sync-modal-body">
+        <div class="sync-section">
+          <div class="sync-section-head">
+            <span class="sync-section-title">1. 本机进度同步码</span>
+            <span id="syncSummaryText" class="sync-summary">已掌握 0 首 · 正在练 0 首</span>
+          </div>
+          <textarea id="syncExportInput" class="sync-textarea" rows="2" readonly aria-label="本机进度同步码"></textarea>
+          <button id="syncCopyBtn" type="button" class="ctrl-btn primary sync-full-btn">📋 一键复制同步码</button>
+        </div>
+
+        <div class="sync-divider"></div>
+
+        <div class="sync-section">
+          <div class="sync-section-head">
+            <span class="sync-section-title">2. 导入其他设备的同步码</span>
+          </div>
+          <textarea id="syncImportInput" class="sync-textarea" rows="2" placeholder="粘贴另一台设备复制的同步码（以 PS1- 开头）..." aria-label="粘贴同步码"></textarea>
+          <div class="sync-import-actions">
+            <button id="syncMergeBtn" type="button" class="ctrl-btn primary">✨ 合并导入（推荐）</button>
+            <button id="syncReplaceBtn" type="button" class="ctrl-btn">♻️ 覆盖本机进度</button>
+          </div>
+        </div>
+
+        <p class="sync-tip">💡 把同步码发到微信/备忘录，在平板或手机上粘贴即可同步「已掌握」与「⭐ 正在练」清单。选「合并导入」会把两台设备的进度合在一起，不会丢任何记录。</p>
+      </div>
+    </div>
   </div>
 
   <script src="./songs.js"></script>

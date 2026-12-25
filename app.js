@@ -1,13 +1,14 @@
 (function () {
   'use strict';
 
-  const APP_VERSION = '4.0.0';
+  const APP_VERSION = '4.1.0';
   const STORAGE_KEY_MASTERED = 'piano_studio_mastered_v2';
   const STORAGE_KEY_PREFS = 'piano_studio_prefs_v2';
   const STORAGE_KEY_FAVORITES = 'piano_studio_favorites_v1';
   const LEGACY_MASTERED_KEY = 'piano_studio_mastered_v1';
 
   const SONGS = Array.isArray(window.PIANO_SONGS) ? window.PIANO_SONGS : [];
+  const VALID_SONG_IDS = new Set(SONGS.map((s) => s.id));
 
   const CATEGORY_LABELS = {
     all: '全风格',
@@ -1622,6 +1623,130 @@
       window.print();
     });
 
+    // Progress Sync Code modal (PS1-<base64url(mastered|favorites)>)
+    const syncModal = document.getElementById('syncModal');
+    const syncExportInput = document.getElementById('syncExportInput');
+    const syncImportInput = document.getElementById('syncImportInput');
+    const syncSummaryText = document.getElementById('syncSummaryText');
+
+    function encodeSyncCode() {
+      const mList = [...masteredSet].filter((id) => VALID_SONG_IDS.has(id));
+      const fList = [...favoriteSet].filter((id) => VALID_SONG_IDS.has(id));
+      const raw = mList.join(',') + '|' + fList.join(',');
+      const b64 = btoa(unescape(encodeURIComponent(raw)))
+        .replace(/\+/g, '-')
+        .replace(/\//g, '_')
+        .replace(/=+$/, '');
+      return 'PS1-' + b64;
+    }
+
+    function decodeSyncCode(input) {
+      const cleaned = String(input || '').replace(/\s+/g, '');
+      if (!cleaned) return { ok: false, error: '请先粘贴同步码' };
+      if (!cleaned.startsWith('PS1-')) return { ok: false, error: '同步码格式不对，应以 PS1- 开头' };
+      try {
+        let b64 = cleaned.slice(4).replace(/-/g, '+').replace(/_/g, '/');
+        while (b64.length % 4 !== 0) b64 += '=';
+        const raw = decodeURIComponent(escape(atob(b64)));
+        const parts = raw.split('|');
+        if (parts.length !== 2) return { ok: false, error: '同步码内容已损坏，请重新复制' };
+        const mastered = parts[0] ? parts[0].split(',').filter((id) => VALID_SONG_IDS.has(id)) : [];
+        const favorites = parts[1] ? parts[1].split(',').filter((id) => VALID_SONG_IDS.has(id)) : [];
+        return { ok: true, mastered, favorites };
+      } catch (e) {
+        return { ok: false, error: '无法解析同步码，请确认完整复制无缺失' };
+      }
+    }
+
+    function refreshSyncModal() {
+      if (syncSummaryText) {
+        syncSummaryText.textContent = '已掌握 ' + masteredSet.size + ' 首 · 正在练 ' + favoriteSet.size + ' 首';
+      }
+      if (syncExportInput) {
+        syncExportInput.value = encodeSyncCode();
+      }
+    }
+
+    function openSyncModal() {
+      refreshSyncModal();
+      if (syncImportInput) syncImportInput.value = '';
+      if (syncModal) syncModal.classList.remove('hidden');
+    }
+
+    function closeSyncModal() {
+      if (syncModal) syncModal.classList.add('hidden');
+    }
+
+    function applySyncImport(codeStr, mode) {
+      const parsed = decodeSyncCode(codeStr);
+      if (!parsed.ok) {
+        showToast('❌ ' + parsed.error);
+        return false;
+      }
+      if (mode === 'replace') {
+        masteredSet = new Set(parsed.mastered);
+        favoriteSet = new Set(parsed.favorites);
+      } else {
+        parsed.mastered.forEach((id) => masteredSet.add(id));
+        parsed.favorites.forEach((id) => favoriteSet.add(id));
+      }
+      saveMastered();
+      saveFavorites();
+      renderSidebar();
+      updateFavoriteUI();
+      updateMasteredUI();
+      refreshSyncModal();
+      const verb = mode === 'replace' ? '已覆盖同步' : '已合并同步';
+      showToast('✅ ' + verb + '：已掌握 ' + masteredSet.size + ' 首，正在练 ' + favoriteSet.size + ' 首');
+      return true;
+    }
+
+    document.getElementById('syncCodeBtn').addEventListener('click', openSyncModal);
+    document.getElementById('closeSyncModalBtn').addEventListener('click', closeSyncModal);
+    if (syncModal) {
+      syncModal.addEventListener('click', (e) => {
+        if (e.target === syncModal) closeSyncModal();
+      });
+    }
+    document.addEventListener('keydown', (e) => {
+      if (e.key === 'Escape' && syncModal && !syncModal.classList.contains('hidden')) {
+        closeSyncModal();
+      }
+    });
+    document.getElementById('syncCopyBtn').addEventListener('click', async () => {
+      const code = encodeSyncCode();
+      if (syncExportInput) syncExportInput.value = code;
+      try {
+        if (navigator.clipboard && navigator.clipboard.writeText) {
+          await navigator.clipboard.writeText(code);
+        } else if (syncExportInput) {
+          syncExportInput.focus();
+          syncExportInput.select();
+          document.execCommand('copy');
+        }
+        showToast('✅ 已复制同步码！去另一台设备粘贴即可');
+      } catch (e) {
+        if (syncExportInput) {
+          syncExportInput.focus();
+          syncExportInput.select();
+          try { document.execCommand('copy'); } catch (err) {}
+        }
+        showToast('已全选同步码，请长按复制');
+      }
+    });
+    document.getElementById('syncMergeBtn').addEventListener('click', () => {
+      if (applySyncImport(syncImportInput ? syncImportInput.value : '', 'merge')) {
+        if (syncImportInput) syncImportInput.value = '';
+      }
+    });
+    document.getElementById('syncReplaceBtn').addEventListener('click', () => {
+      if (applySyncImport(syncImportInput ? syncImportInput.value : '', 'replace')) {
+        if (syncImportInput) syncImportInput.value = '';
+      }
+    });
+
+    window.__syncHelpers = { encodeSyncCode, applySyncImport };
+
     document.getElementById('checkUpdateBtn').addEventListener('click', () => checkForUpdate(true));
     document.getElementById('applyUpdateBtn').addEventListener('click', async () => {
       if (waitingSW) {
@@ -1655,6 +1780,9 @@
     getSingMode: () => prefs.singMode || 'mix',
     cycleSingMode: () => cycleSingMode(),
     getFavoriteCount: () => favoriteSet.size,
+    getMasteredCount: () => masteredSet.size,
+    encodeSyncCode: () => (window.__syncHelpers ? window.__syncHelpers.encodeSyncCode() : ''),
+    importSyncCode: (code, mode) => (window.__syncHelpers ? window.__syncHelpers.applySyncImport(code, mode) : false),
     getSongCount: () => SONGS.length,
     getSongIds: () => SONGS.map((s) => s.id),
     getCurrentSongId: () => (SONGS[currentSongIdx] ? SONGS[currentSongIdx].id : null),
