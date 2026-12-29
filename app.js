@@ -1,7 +1,7 @@
 (function () {
   'use strict';
 
-  const APP_VERSION = '4.1.0';
+  const APP_VERSION = '4.2.0';
   const STORAGE_KEY_MASTERED = 'piano_studio_mastered_v2';
   const STORAGE_KEY_PREFS = 'piano_studio_prefs_v2';
   const STORAGE_KEY_FAVORITES = 'piano_studio_favorites_v1';
@@ -502,10 +502,12 @@
   };
   let prefs = Object.assign({}, defaultPrefs);
 
+  let hasSavedToolbarPref = false;
   function loadPrefs() {
     try {
       const saved = JSON.parse(localStorage.getItem(STORAGE_KEY_PREFS) || '{}');
       if (saved && typeof saved === 'object') {
+        hasSavedToolbarPref = Object.prototype.hasOwnProperty.call(saved, 'toolbarCollapsed');
         prefs = Object.assign({}, defaultPrefs, saved);
       }
     } catch (e) {}
@@ -539,7 +541,6 @@
   let wakeLockSentinel = null;
   let wakeLockEnabled = false;
   let waitingSW = null;
-  let enteredNativeFS = false;
 
   // Map pitchId -> DOM element for O(1) lookup without CSS.escape
   const keyElMap = new Map();
@@ -851,7 +852,7 @@
         btn.addEventListener('click', () => {
           selectSong(idx);
           if (window.innerWidth < 768) {
-            document.getElementById('sidebar').classList.add('collapsed');
+            setSidebarCollapsed(true);
           }
         });
         list.appendChild(btn);
@@ -1304,6 +1305,38 @@
   // =========================================================================
   // 13. APPLY PREFERENCES & WIRE EVENTS
   // =========================================================================
+  function updateSidebarToggleUI() {
+    const sidebar = document.getElementById('sidebar');
+    const isExpanded = Boolean(sidebar) && !sidebar.classList.contains('collapsed') && !document.body.classList.contains('sheet-fullscreen');
+    const label = isExpanded ? '☰ 目录 ▾' : '☰ 目录 ▸';
+    const mainBtn = document.getElementById('toggleSidebarBtn');
+    const miniBtn = document.getElementById('miniSidebarBtn');
+    if (mainBtn) {
+      mainBtn.textContent = label;
+      mainBtn.setAttribute('aria-expanded', isExpanded ? 'true' : 'false');
+      mainBtn.classList.toggle('toggle-on', isExpanded);
+    }
+    if (miniBtn) {
+      miniBtn.textContent = label;
+      miniBtn.setAttribute('aria-expanded', isExpanded ? 'true' : 'false');
+      miniBtn.classList.toggle('toggle-on', isExpanded);
+    }
+  }
+
+  function setSidebarCollapsed(collapsed) {
+    const sidebar = document.getElementById('sidebar');
+    if (sidebar) sidebar.classList.toggle('collapsed', Boolean(collapsed));
+    updateSidebarToggleUI();
+  }
+
+  function setKeyboardCollapsed(collapsed) {
+    const dock = document.getElementById('keyboardDock');
+    const btn = document.getElementById('toggleKeyboardBtn');
+    const isCol = Boolean(collapsed);
+    if (dock) dock.classList.toggle('collapsed', isCol);
+    if (btn) btn.textContent = isCol ? '▴ 展开琴键' : '▾ 收起琴键';
+  }
+
   function setToolbarCollapsed(collapsed) {
     const on = Boolean(collapsed);
     document.body.classList.toggle('toolbar-collapsed', on);
@@ -1323,10 +1356,15 @@
     savePrefs();
   }
 
-  function setSheetFullscreen(on, skipNative) {
+  function setSheetFullscreen(on) {
     const active = Boolean(on);
     document.body.classList.toggle('sheet-fullscreen', active);
-    if (!active) {
+    if (active) {
+      if (window.innerWidth < 768) {
+        const sidebar = document.getElementById('sidebar');
+        if (sidebar) sidebar.classList.add('collapsed');
+      }
+    } else {
       document.body.classList.remove('fs-show-keyboard');
       const fsKbd = document.getElementById('fsKeyboardBtn');
       if (fsKbd) fsKbd.classList.remove('toggle-on');
@@ -1335,28 +1373,14 @@
     if (fBtn) {
       fBtn.textContent = active ? '⛶ 退出全屏' : '⛶ 谱面全屏';
       fBtn.classList.toggle('toggle-on', active);
+      fBtn.setAttribute('aria-pressed', active ? 'true' : 'false');
     }
     const miniFs = document.getElementById('miniFullscreenBtn');
-    if (miniFs) miniFs.classList.toggle('toggle-on', active);
-
-    if (!skipNative) {
-      if (active && document.documentElement.requestFullscreen && !document.fullscreenElement) {
-        try {
-          const p = document.documentElement.requestFullscreen();
-          if (p && typeof p.then === 'function') {
-            p.then(() => { enteredNativeFS = true; }).catch(() => {});
-          } else {
-            enteredNativeFS = true;
-          }
-        } catch (e) {}
-      } else if (!active && document.fullscreenElement && document.exitFullscreen) {
-        enteredNativeFS = false;
-        try {
-          const p = document.exitFullscreen();
-          if (p && typeof p.catch === 'function') p.catch(() => {});
-        } catch (e) {}
-      }
+    if (miniFs) {
+      miniFs.classList.toggle('toggle-on', active);
+      miniFs.setAttribute('aria-pressed', active ? 'true' : 'false');
     }
+    updateSidebarToggleUI();
   }
 
   function stepFontSize(delta) {
@@ -1377,6 +1401,9 @@
     document.body.setAttribute('data-theme', prefs.theme || 'paper');
     const themeBtn = document.getElementById('themeBtn');
     themeBtn.textContent = prefs.theme === 'dark' ? '☀️ 暖纸' : '🌙 深色';
+    if (prefs.theme === 'dark' || prefs.theme === 'paper') {
+      document.documentElement.setAttribute('data-theme', prefs.theme);
+    }
 
     document.getElementById('speedSelect').value = prefs.speed;
     document.getElementById('displayModeSelect').value = prefs.displayMode;
@@ -1392,15 +1419,21 @@
     wrap.classList.toggle('hide-fingerings', !prefs.showFingerings);
     wrap.classList.toggle('hide-chords', !prefs.showAccompaniment);
 
-    document.body.classList.toggle('toolbar-collapsed', Boolean(prefs.toolbarCollapsed));
+    // On narrow phones (< 768px), default to compact mini toolbar + collapsed keyboard + collapsed sidebar
+    const isPhone = window.innerWidth < 768;
+    const initialToolbarCollapsed = hasSavedToolbarPref ? Boolean(prefs.toolbarCollapsed) : isPhone;
+    document.body.classList.toggle('toolbar-collapsed', initialToolbarCollapsed);
     setTipCollapsed(Boolean(prefs.tipCollapsed));
     updateSingModeUI();
 
     document.getElementById('versionLabel').textContent = 'v' + APP_VERSION;
 
-    // On narrow portrait screens (< 768px), start with sidebar collapsed so score shines immediately
-    if (window.innerWidth < 768) {
-      document.getElementById('sidebar').classList.add('collapsed');
+    if (isPhone) {
+      setSidebarCollapsed(true);
+      setKeyboardCollapsed(true);
+    } else {
+      setSidebarCollapsed(false);
+      setKeyboardCollapsed(false);
     }
   }
 
@@ -1466,9 +1499,15 @@
     document.getElementById('expandToolbarBtn').addEventListener('click', () => setToolbarCollapsed(false));
 
     const sidebar = document.getElementById('sidebar');
-    document.getElementById('miniSidebarBtn').addEventListener('click', () => {
-      sidebar.classList.toggle('collapsed');
-    });
+    function toggleSidebarDrawer() {
+      if (document.body.classList.contains('sheet-fullscreen')) {
+        setSheetFullscreen(false);
+        setSidebarCollapsed(false);
+      } else {
+        setSidebarCollapsed(!sidebar.classList.contains('collapsed'));
+      }
+    }
+    document.getElementById('miniSidebarBtn').addEventListener('click', toggleSidebarDrawer);
     document.getElementById('miniPlayBtn').addEventListener('click', () => {
       if (isPlaying) stopPlayback(false);
       else playFromMeasure(0);
@@ -1481,9 +1520,6 @@
 
     document.getElementById('focusModeBtn').addEventListener('click', () => {
       setSheetFullscreen(!document.body.classList.contains('sheet-fullscreen'));
-    });
-    document.getElementById('scoreFullscreenBtn').addEventListener('click', () => {
-      setSheetFullscreen(true);
     });
 
     document.getElementById('tipHeaderBtn').addEventListener('click', () => {
@@ -1505,24 +1541,17 @@
       const showing = document.body.classList.toggle('fs-show-keyboard');
       e.currentTarget.classList.toggle('toggle-on', showing);
       if (showing) {
-        dock.classList.remove('collapsed');
-        document.getElementById('toggleKeyboardBtn').textContent = '收起琴键';
+        setKeyboardCollapsed(false);
       }
     });
     document.getElementById('fsExitBtn').addEventListener('click', () => setSheetFullscreen(false));
-
-    document.addEventListener('fullscreenchange', () => {
-      if (!document.fullscreenElement && enteredNativeFS && document.body.classList.contains('sheet-fullscreen')) {
-        enteredNativeFS = false;
-        setSheetFullscreen(false, true);
-      }
-    });
 
     document.getElementById('themeBtn').addEventListener('click', () => {
       prefs.theme = prefs.theme === 'dark' ? 'paper' : 'dark';
       savePrefs();
       document.body.setAttribute('data-theme', prefs.theme);
       document.getElementById('themeBtn').textContent = prefs.theme === 'dark' ? '☀️ 暖纸' : '🌙 深色';
+      document.documentElement.setAttribute('data-theme', prefs.theme);
     });
 
     document.getElementById('wakeLockBtn').addEventListener('click', () => {
@@ -1534,24 +1563,16 @@
       }
     });
 
-    document.getElementById('toggleSidebarBtn').addEventListener('click', () => {
-      if (document.body.classList.contains('sheet-fullscreen')) {
-        setSheetFullscreen(false);
-        sidebar.classList.remove('collapsed');
-      } else {
-        sidebar.classList.toggle('collapsed');
-      }
-    });
+    document.getElementById('toggleSidebarBtn').addEventListener('click', toggleSidebarDrawer);
     document.getElementById('closeSidebarBtn').addEventListener('click', () => {
-      sidebar.classList.add('collapsed');
+      setSidebarCollapsed(true);
     });
     document.getElementById('sidebarBackdrop').addEventListener('click', () => {
-      sidebar.classList.add('collapsed');
+      setSidebarCollapsed(true);
     });
 
-    document.getElementById('toggleKeyboardBtn').addEventListener('click', (e) => {
-      const collapsed = dock.classList.toggle('collapsed');
-      e.currentTarget.textContent = collapsed ? '展开琴键' : '收起琴键';
+    document.getElementById('toggleKeyboardBtn').addEventListener('click', () => {
+      setKeyboardCollapsed(!dock.classList.contains('collapsed'));
     });
 
     const searchInput = document.getElementById('searchInput');

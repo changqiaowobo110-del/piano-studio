@@ -57,14 +57,18 @@ body[data-theme="dark"] {
 html, body {
   margin: 0;
   padding: 0;
+  height: 100%;
+  overflow: hidden;
   background-color: var(--bg);
   color: var(--fg);
   font-family: -apple-system, BlinkMacSystemFont, "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", "Noto Sans SC", system-ui, sans-serif;
   font-size: 14px;
   line-height: 1.45;
   -webkit-font-smoothing: antialiased;
-  overflow-x: hidden;
 }
+
+html[data-theme="paper"] { background-color: #fdfbf7; }
+html[data-theme="dark"] { background-color: #0f172a; }
 
 button, input, select {
   font: inherit;
@@ -89,7 +93,11 @@ button, input, select {
   gap: 12px;
   font-size: 13px;
   z-index: 60;
-  position: relative;
+  position: fixed;
+  top: 0;
+  left: 0;
+  right: 0;
+  box-shadow: 0 4px 16px rgba(15, 23, 42, 0.22);
 }
 .update-banner .banner-actions {
   display: flex;
@@ -141,12 +149,14 @@ button, input, select {
   transform: translateX(-50%) translateY(4px);
 }
 
-/* App Shell */
+/* App Shell — Single-scroll-container viewport across phone, tablet, and desktop */
 .app-shell {
   display: flex;
   flex-direction: column;
-  min-height: 100vh;
+  height: 100vh;
+  height: 100dvh;
   width: 100%;
+  overflow: hidden;
   position: relative;
 }
 
@@ -417,8 +427,11 @@ button, input, select {
 .main-stage {
   flex: 1;
   min-width: 0;
+  min-height: 0;
+  height: 100%;
   display: flex;
   flex-direction: column;
+  overflow: hidden;
   background: var(--bg);
 }
 
@@ -432,8 +445,7 @@ button, input, select {
   align-items: center;
   justify-content: space-between;
   gap: 8px;
-  position: sticky;
-  top: 0;
+  flex-shrink: 0;
   z-index: 25;
 }
 .toolbar-group {
@@ -536,10 +548,13 @@ button, input, select {
 /* Score Scroll Area */
 .score-scroll {
   flex: 1;
+  min-height: 0;
   padding: 16px;
   overflow-y: auto;
-  overscroll-behavior: contain;
+  overflow-x: hidden;
+  overscroll-behavior-y: contain;
   -webkit-overflow-scrolling: touch;
+  touch-action: pan-y;
 }
 
 /* Score scaling */
@@ -673,7 +688,6 @@ button, input, select {
   display: flex;
   flex-direction: column;
   gap: 14px;
-  overflow-x: auto;
   padding-bottom: 4px;
 }
 .measure-row {
@@ -858,8 +872,7 @@ button, input, select {
   flex-direction: column;
   gap: 8px;
   z-index: 25;
-  position: sticky;
-  bottom: 0;
+  flex-shrink: 0;
 }
 .keyboard-dock.collapsed .keyboard-scroll {
   display: none;
@@ -1092,6 +1105,7 @@ body.toolbar-collapsed:not(.sheet-fullscreen) .toolbar-mini {
   overflow-x: auto;
 }
 .fs-btn {
+  flex-shrink: 0;
   min-height: 38px;
   min-width: 38px;
   padding: 6px 11px;
@@ -1128,7 +1142,7 @@ body.toolbar-collapsed:not(.sheet-fullscreen) .toolbar-mini {
   cursor: not-allowed;
 }
 
-/* True Sheet-Music Full-Screen Mode (Maximizes 12.4" Xiaomi Pad viewing) */
+/* True Sheet-Music Full-Screen Mode (Pure CSS — instant & white-screen-free on Android) */
 body.sheet-fullscreen .sidebar,
 body.sheet-fullscreen .sidebar-backdrop,
 body.sheet-fullscreen .toolbar,
@@ -1138,8 +1152,7 @@ body.sheet-fullscreen .song-nav,
 body.sheet-fullscreen .song-subtitle,
 body.sheet-fullscreen .stage-badge,
 body.sheet-fullscreen #songCatBadge,
-body.sheet-fullscreen #favToggleBtn,
-body.sheet-fullscreen #scoreFullscreenBtn {
+body.sheet-fullscreen #favToggleBtn {
   display: none !important;
 }
 body.sheet-fullscreen .keyboard-dock {
@@ -1339,7 +1352,7 @@ body.sheet-fullscreen.fs-show-keyboard .fs-floating-bar {
   }
 }
 
-/* Portrait Tablet / Narrow Screen (< 768px): Slide-over Drawer */
+/* Portrait Phone / Narrow Screen (< 768px): Slide-over Drawer & Smooth Mobile Layout */
 @media (max-width: 767px) {
   .sidebar {
     position: fixed;
@@ -1368,22 +1381,89 @@ body.sheet-fullscreen.fs-show-keyboard .fs-floating-bar {
     flex: 1;
     max-height: none;
   }
+  .toolbar-mini {
+    padding: 5px 8px;
+    gap: 4px;
+    flex-wrap: nowrap;
+    overflow-x: auto;
+  }
+  .toolbar-mini .toolbar-group {
+    flex-wrap: nowrap;
+    gap: 4px;
+  }
+  .mini-btn {
+    padding: 4px 8px;
+    min-height: 34px;
+    font-size: 12px;
+    flex-shrink: 0;
+  }
   .toolbar {
-    padding: 8px 10px;
+    padding: 7px 9px;
+    gap: 6px;
+    max-height: 42vh;
+    overflow-y: auto;
   }
   .ctrl-btn {
-    padding: 6px 10px;
-    min-height: 38px;
+    padding: 5px 9px;
+    min-height: 34px;
     font-size: 12px;
   }
+  .ctrl-select-wrap,
+  .ctrl-check {
+    min-height: 34px;
+    padding: 4px 8px;
+    font-size: 12px;
+  }
+  .score-scroll {
+    padding: 8px;
+  }
   .score-panel {
-    padding: 14px 12px;
+    padding: 12px 10px;
+    gap: 12px;
+    border-radius: 12px;
   }
   .song-title {
-    font-size: 19px;
+    font-size: 18px;
+  }
+  .size-normal { --note-font: 1.12rem; --note-minw: 1.85rem; --sub-font: 11px; }
+  .size-large  { --note-font: 1.38rem; --note-minw: 2.12rem; --sub-font: 12px; }
+  .size-xlarge { --note-font: 1.65rem; --note-minw: 2.38rem; --sub-font: 13px; }
+  .jianpu-measure {
+    padding: 4px 6px 6px 4px;
+  }
+  .notes-row {
+    gap: 1px;
+    flex-wrap: wrap;
   }
   .song-nav-hint {
     display: none;
+  }
+  .keyboard-dock {
+    padding: 7px 10px calc(7px + env(safe-area-inset-bottom, 0px));
+    gap: 6px;
+  }
+  .finger-pills {
+    display: none;
+  }
+  .fs-floating-bar {
+    left: 50%;
+    right: auto;
+    transform: translateX(-50%);
+    padding: 5px 7px;
+    gap: 4px;
+    max-width: calc(100vw - 12px);
+  }
+  .fs-btn {
+    min-height: 34px;
+    min-width: 32px;
+    padding: 5px 8px;
+    font-size: 12px;
+  }
+  .fs-btn.fs-btn-primary {
+    padding: 5px 10px;
+  }
+  body.sheet-fullscreen.fs-show-keyboard .fs-floating-bar {
+    bottom: calc(148px + env(safe-area-inset-bottom, 0px));
   }
 }
 

@@ -68,7 +68,7 @@
       <div class="sidebar-footer">
         <div class="footer-stats">
           <span id="masteredCount">已掌握：0 / 100 首</span>
-          <span id="versionLabel" class="version-tag">v4.1.0</span>
+          <span id="versionLabel" class="version-tag">v4.2.0</span>
         </div>
         <div class="footer-actions">
           <button id="syncCodeBtn" type="button" class="footer-btn" title="免注册多端同步「已掌握」与「正在练」进度">🔗 同步码</button>
@@ -85,21 +85,21 @@
       <!-- SLIM MINI TOOLBAR (Visible when top toolbar is collapsed) -->
       <div id="toolbarMini" class="toolbar-mini no-print">
         <div class="toolbar-group">
-          <button id="miniSidebarBtn" type="button" class="ctrl-btn mini-btn">☰ 目录</button>
+          <button id="miniSidebarBtn" type="button" class="ctrl-btn mini-btn" aria-expanded="false" title="展开/收起目录">☰ 目录 ▸</button>
           <button id="miniPlayBtn" type="button" class="ctrl-btn primary mini-btn">▶ 播放</button>
           <button id="miniStopBtn" type="button" class="ctrl-btn mini-btn" aria-label="停止">⏹</button>
           <button id="miniSingBtn" type="button" class="ctrl-btn mini-btn toggle-on" title="切换原调唱谱模式">🎤 唱</button>
         </div>
         <div class="toolbar-group">
-          <button id="miniFullscreenBtn" type="button" class="ctrl-btn mini-btn">⛶ 谱面全屏</button>
-          <button id="expandToolbarBtn" type="button" class="ctrl-btn mini-btn">▾ 展开工具栏</button>
+          <button id="miniFullscreenBtn" type="button" class="ctrl-btn mini-btn" title="进入谱面全屏模式">⛶ 全屏</button>
+          <button id="expandToolbarBtn" type="button" class="ctrl-btn mini-btn" title="展开完整工具栏">▾ 更多</button>
         </div>
       </div>
 
       <!-- TOP TOOLBAR -->
       <header id="toolbar" class="toolbar no-print">
         <div class="toolbar-group">
-          <button id="toggleSidebarBtn" type="button" class="ctrl-btn" title="展开/收起目录">☰ 目录</button>
+          <button id="toggleSidebarBtn" type="button" class="ctrl-btn" aria-expanded="true" title="展开/收起目录">☰ 目录 ▾</button>
           <button id="playPauseBtn" type="button" class="ctrl-btn primary">▶ 播放跟弹</button>
           <button id="stopBtn" type="button" class="ctrl-btn">⏹ 停止</button>
           <button id="loopBtn" type="button" class="ctrl-btn" title="整曲自动循环播放">🔁 循环：关</button>
@@ -170,7 +170,6 @@
                 <div id="songMeta">1=C · 4/4 · ♩=96</div>
                 <div id="songStars">难度 ★☆☆☆☆</div>
               </div>
-              <button id="scoreFullscreenBtn" type="button" class="status-toggle-btn no-print" title="一键全屏看谱">⛶ 谱面全屏</button>
               <button id="favToggleBtn" type="button" class="status-toggle-btn no-print" title="加入「正在练」清单">☆ 正在练</button>
               <button id="statusToggleBtn" type="button" class="status-toggle-btn no-print">☆ 标记已掌握</button>
             </div>
@@ -214,7 +213,7 @@
               <span data-finger="4" class="finger-pill">4 无名指</span>
               <span data-finger="5" class="finger-pill">5 小指</span>
             </div>
-            <button id="toggleKeyboardBtn" type="button" class="dock-toggle-btn">收起琴键</button>
+            <button id="toggleKeyboardBtn" type="button" class="dock-toggle-btn">▾ 收起琴键</button>
           </div>
         </div>
 
@@ -235,7 +234,7 @@
     <button id="fsFontDownBtn" type="button" class="fs-btn" title="缩小字号">A-</button>
     <button id="fsFontUpBtn" type="button" class="fs-btn" title="放大字号">A+</button>
     <button id="fsKeyboardBtn" type="button" class="fs-btn" title="显示/隐藏底部琴键">🎹</button>
-    <button id="fsExitBtn" type="button" class="fs-btn fs-btn-exit">✕ 退出全屏</button>
+    <button id="fsExitBtn" type="button" class="fs-btn fs-btn-exit" title="退出全屏">✕ 退出</button>
   </div>
 
   <!-- PROGRESS SYNC CODE MODAL (Registration-Free Cross-Device Sync) -->
