@@ -1,7 +1,7 @@
 (function () {
   'use strict';
 
-  const APP_VERSION = '4.2.0';
+  const APP_VERSION = '4.3.0';
   const STORAGE_KEY_MASTERED = 'piano_studio_mastered_v2';
   const STORAGE_KEY_PREFS = 'piano_studio_prefs_v2';
   const STORAGE_KEY_FAVORITES = 'piano_studio_favorites_v1';
@@ -83,9 +83,10 @@
   ];
 
   // =========================================================================
-  // 2. AUDIO ENGINE (Web Audio API with clean oscillator cancellation)
+  // 2. AUDIO ENGINE (Concert-Pitch Warm Acoustic Piano + Dynamics Compressor)
   // =========================================================================
   let audioCtx = null;
+  let masterOut = null;
   let playbackGain = null;
   const activeOscillators = new Set();
 
@@ -111,59 +112,168 @@
     return ctx;
   }
 
+  function getMasterOut(ctx) {
+    if (!masterOut) {
+      if (typeof ctx.createDynamicsCompressor === 'function') {
+        const comp = ctx.createDynamicsCompressor();
+        comp.threshold.setValueAtTime(-14, ctx.currentTime);
+        comp.knee.setValueAtTime(18, ctx.currentTime);
+        comp.ratio.setValueAtTime(4, ctx.currentTime);
+        comp.attack.setValueAtTime(0.005, ctx.currentTime);
+        comp.release.setValueAtTime(0.15, ctx.currentTime);
+        comp.connect(ctx.destination);
+        masterOut = comp;
+      } else {
+        masterOut = ctx.destination;
+      }
+    }
+    return masterOut;
+  }
+
   function getPlaybackBus(ctx) {
     if (!playbackGain) {
       playbackGain = ctx.createGain();
       playbackGain.gain.setValueAtTime(1.0, ctx.currentTime);
-      playbackGain.connect(ctx.destination);
+      playbackGain.connect(getMasterOut(ctx));
     }
     return playbackGain;
   }
 
+  function trackPlaybackSource(node, isPlayback, onCleanup) {
+    if (!isPlayback) return;
+    activeOscillators.add(node);
+    node.onended = () => {
+      activeOscillators.delete(node);
+      if (onCleanup) onCleanup();
+    };
+  }
+
+  // Concert-pitch warm acoustic piano note (100% harmonic-locked to A4=440Hz)
   function playTone(freq, durationSec, volume, startTime, isPlayback) {
     const ctx = getAudioCtx();
     if (!ctx || !freq) return;
     const now = startTime !== null && startTime !== undefined ? startTime : ctx.currentTime;
-    const safeDur = Math.max(0.06, durationSec || 0.4);
+    const safeDur = Math.max(0.12, durationSec || 0.55);
+    const safeVol = Math.max(0.001, volume || 0.28);
+    const dest = isPlayback ? getPlaybackBus(ctx) : getMasterOut(ctx);
+
+    const filter = ctx.createBiquadFilter();
+    const env = ctx.createGain();
+
+    // Dynamic felt-hammer brightness decay (bright strike -> warm wooden sustain)
+    filter.type = 'lowpass';
+    const brightCut = Math.min(5200, Math.max(1200, freq * 7.5));
+    const warmCut = Math.min(1800, Math.max(680, freq * 2.4));
+    filter.frequency.setValueAtTime(brightCut, now);
+    filter.frequency.exponentialRampToValueAtTime(warmCut, now + Math.min(0.42, safeDur * 0.65));
+    filter.Q.setValueAtTime(0.65, now);
+
+    // Natural 2-stage piano amplitude envelope
+    const attackEnd = now + 0.007;
+    const midDecay = now + Math.min(0.28, safeDur * 0.55);
+    const releaseEnd = now + safeDur + 0.06;
+    env.gain.setValueAtTime(0.0001, now);
+    env.gain.linearRampToValueAtTime(safeVol, attackEnd);
+    env.gain.exponentialRampToValueAtTime(Math.max(0.0002, safeVol * 0.52), midDecay);
+    env.gain.exponentialRampToValueAtTime(0.0001, releaseEnd);
+
+    filter.connect(env);
+    env.connect(dest);
+
+    // 4 strictly integer-locked piano harmonics (clear on phone speakers, zero pitch drift)
+    const partials = [
+      { mult: 1, type: 'triangle', gain: 0.72 },
+      { mult: 2, type: 'sine',     gain: 0.34 },
+      { mult: 3, type: 'sine',     gain: 0.14 },
+      { mult: 4, type: 'sine',     gain: 0.06 }
+    ];
+    const oscs = [];
+    const gains = [];
+    const stopAt = releaseEnd + 0.03;
+
+    partials.forEach((p, idx) => {
+      if (freq * p.mult > 9000) return;
+      const osc = ctx.createOscillator();
+      const g = ctx.createGain();
+      osc.type = p.type;
+      osc.frequency.setValueAtTime(freq * p.mult, now);
+      g.gain.setValueAtTime(p.gain, now);
+      osc.connect(g);
+      g.connect(filter);
+      oscs.push(osc);
+      gains.push(g);
+      if (isPlayback) {
+        activeOscillators.add(osc);
+        if (idx === 0) {
+          osc.onended = () => {
+            oscs.forEach((o) => activeOscillators.delete(o));
+            try {
+              oscs.forEach((o) => o.disconnect());
+              gains.forEach((gn) => gn.disconnect());
+              filter.disconnect();
+              env.disconnect();
+            } catch (e) {}
+          };
+        } else {
+          osc.onended = () => { activeOscillators.delete(osc); };
+        }
+      }
+      osc.start(now);
+      osc.stop(stopAt);
+    });
+  }
+
+  // Soft warm left-hand bass accompaniment (never muddies right-hand melody)
+  function playChordBass(freq, durationSec, volume, startTime, isPlayback) {
+    const ctx = getAudioCtx();
+    if (!ctx || !freq) return;
+    const now = startTime !== null && startTime !== undefined ? startTime : ctx.currentTime;
+    const safeDur = Math.max(0.18, durationSec || 0.8);
+    const safeVol = Math.max(0.001, volume || 0.095);
+    const dest = isPlayback ? getPlaybackBus(ctx) : getMasterOut(ctx);
 
     const osc1 = ctx.createOscillator();
     const osc2 = ctx.createOscillator();
-    const gain = ctx.createGain();
-    const overtoneGain = ctx.createGain();
+    const g2 = ctx.createGain();
+    const lp = ctx.createBiquadFilter();
+    const env = ctx.createGain();
 
-    osc1.type = 'triangle';
+    osc1.type = 'sine';
     osc2.type = 'sine';
     osc1.frequency.setValueAtTime(freq, now);
     osc2.frequency.setValueAtTime(freq * 2, now);
-    overtoneGain.gain.setValueAtTime(0.16, now);
+    g2.gain.setValueAtTime(0.32, now);
 
-    gain.gain.setValueAtTime(0.0001, now);
-    gain.gain.linearRampToValueAtTime(volume, now + 0.014);
-    gain.gain.exponentialRampToValueAtTime(Math.max(0.0002, volume * 0.45), now + Math.min(0.24, safeDur * 0.6));
-    gain.gain.exponentialRampToValueAtTime(0.0001, now + safeDur);
+    lp.type = 'lowpass';
+    lp.frequency.setValueAtTime(720, now);
 
-    osc1.connect(gain);
-    osc2.connect(overtoneGain);
-    overtoneGain.connect(gain);
+    const releaseEnd = now + safeDur + 0.05;
+    env.gain.setValueAtTime(0.0001, now);
+    env.gain.linearRampToValueAtTime(safeVol, now + 0.018);
+    env.gain.exponentialRampToValueAtTime(Math.max(0.0002, safeVol * 0.48), now + Math.min(0.4, safeDur * 0.6));
+    env.gain.exponentialRampToValueAtTime(0.0001, releaseEnd);
 
-    const dest = isPlayback ? getPlaybackBus(ctx) : ctx.destination;
-    gain.connect(dest);
+    osc1.connect(lp);
+    osc2.connect(g2);
+    g2.connect(lp);
+    lp.connect(env);
+    env.connect(dest);
 
     if (isPlayback) {
       activeOscillators.add(osc1);
       activeOscillators.add(osc2);
-      const cleanup = () => {
+      osc1.onended = () => {
         activeOscillators.delete(osc1);
         activeOscillators.delete(osc2);
-        try { gain.disconnect(); overtoneGain.disconnect(); } catch (e) {}
+        try { osc1.disconnect(); osc2.disconnect(); g2.disconnect(); lp.disconnect(); env.disconnect(); } catch (e) {}
       };
-      osc1.onended = cleanup;
     }
 
+    const stopAt = releaseEnd + 0.03;
     osc1.start(now);
     osc2.start(now);
-    osc1.stop(now + safeDur + 0.04);
-    osc2.stop(now + safeDur + 0.04);
+    osc1.stop(stopAt);
+    osc2.stop(stopAt);
   }
 
   function cancelAllPlaybackOscillators() {
@@ -191,10 +301,10 @@
     const gain = ctx.createGain();
     osc.type = 'sine';
     osc.frequency.setValueAtTime(isAccent ? 1080 : 740, when);
-    gain.gain.setValueAtTime(isAccent ? 0.16 : 0.09, when);
+    gain.gain.setValueAtTime(isAccent ? 0.14 : 0.08, when);
     gain.gain.exponentialRampToValueAtTime(0.001, when + 0.045);
     osc.connect(gain);
-    const dest = isPlayback ? getPlaybackBus(ctx) : ctx.destination;
+    const dest = isPlayback ? getPlaybackBus(ctx) : getMasterOut(ctx);
     gain.connect(dest);
     if (isPlayback) {
       activeOscillators.add(osc);
@@ -208,135 +318,121 @@
   }
 
   // =========================================================================
-  // 3. BUILT-IN MELODIC FORMANT SOLFEGE SINGING ENGINE (Scheme A)
-  //    Synthesizes 哆/来/咪/发/嗦/拉/西 at exact melody pitch & duration
-  //    using glottal excitation + 3 parallel bandpass formants + consonants.
+  // 3. SOLFEGE VOICE ENGINE (Clear Native Mandarin Speech + Velvet Choir Hum)
+  //    Modes: 'piano' (default pure piano), 'speech' (piano + clear zh-CN TTS),
+  //           'hum' (piano + gentle pure-pitched choir hum, zero harsh buzz)
   // =========================================================================
-  const SOLFEGE_FORMANTS = {
-    '1': { consonant: 'd', start: [340, 1550, 2450], vowel: [460, 860, 2500], gains: [1.0, 0.55, 0.16], q: [7, 9, 12] },
-    '2': { consonant: 'l', start: [380, 1450, 2550], vowel: [760, 1260, 2600], endGlide: [420, 2100, 2850], gains: [1.0, 0.72, 0.22], q: [7, 9, 12] },
-    '3': { consonant: 'm', start: [300, 1200, 2600], vowel: [300, 2320, 3050], gains: [0.85, 0.80, 0.30], q: [8, 11, 13] },
-    '4': { consonant: 'f', start: [620, 1150, 2500], vowel: [750, 1220, 2550], gains: [1.0, 0.68, 0.20], q: [7, 9, 12] },
-    '5': { consonant: 's', start: [400, 920, 2480], vowel: [450, 840, 2480], gains: [1.0, 0.55, 0.16], q: [7, 9, 12] },
-    '6': { consonant: 'l', start: [360, 1450, 2520], vowel: [730, 1180, 2520], gains: [1.0, 0.68, 0.20], q: [7, 9, 12] },
-    '7': { consonant: 'x', start: [300, 2100, 2950], vowel: [300, 2300, 3020], gains: [0.85, 0.80, 0.30], q: [8, 11, 13] }
+  const SPEECH_SOLFEGE_MAP = {
+    '1': '多', '2': '来', '3': '咪', '4': '发', '5': '嗦', '6': '拉', '7': '西'
   };
 
-  let cachedNoiseBuffer = null;
-  function getNoiseBuffer(ctx) {
-    if (cachedNoiseBuffer) return cachedNoiseBuffer;
-    const len = Math.max(1, Math.floor(ctx.sampleRate * 0.25));
-    const buf = ctx.createBuffer(1, len, ctx.sampleRate);
-    const data = buf.getChannelData(0);
-    for (let i = 0; i < len; i++) {
-      data[i] = Math.random() * 2 - 1;
+  let zhVoice = null;
+  function loadZhVoice() {
+    if (!('speechSynthesis' in window)) return;
+    try {
+      const voices = window.speechSynthesis.getVoices() || [];
+      zhVoice = voices.find((v) => v.lang && v.lang.toLowerCase().startsWith('zh-cn'))
+        || voices.find((v) => v.lang && v.lang.toLowerCase().startsWith('zh'))
+        || null;
+    } catch (e) {}
+  }
+  if ('speechSynthesis' in window) {
+    loadZhVoice();
+    if (typeof window.speechSynthesis.addEventListener === 'function') {
+      window.speechSynthesis.addEventListener('voiceschanged', loadZhVoice);
+    } else {
+      window.speechSynthesis.onvoiceschanged = loadZhVoice;
     }
-    cachedNoiseBuffer = buf;
-    return buf;
   }
 
-  function trackPlaybackSource(node, isPlayback, onCleanup) {
-    if (!isPlayback) return;
-    activeOscillators.add(node);
-    node.onended = () => {
-      activeOscillators.delete(node);
-      if (onCleanup) onCleanup();
-    };
+  function unlockSpeech() {
+    if (!('speechSynthesis' in window)) return;
+    try {
+      loadZhVoice();
+      const u = new SpeechSynthesisUtterance('');
+      u.volume = 0;
+      u.lang = 'zh-CN';
+      window.speechSynthesis.speak(u);
+    } catch (e) {}
   }
 
-  function playSolfegeVoice(baseDigit, freq, durationSec, volume, startTime, isPlayback) {
+  function speakSolfege(baseDigit) {
+    if (prefs.singMode !== 'speech' || !('speechSynthesis' in window)) return;
+    const spoken = SPEECH_SOLFEGE_MAP[baseDigit];
+    if (!spoken) return;
+    try {
+      window.speechSynthesis.cancel();
+      const u = new SpeechSynthesisUtterance(spoken);
+      u.lang = 'zh-CN';
+      if (zhVoice) u.voice = zhVoice;
+      u.rate = 1.15;
+      u.pitch = 1.0;
+      u.volume = 0.92;
+      window.speechSynthesis.speak(u);
+    } catch (e) {}
+  }
+
+  // Velvet pure-pitched vocal hum (strictly locked to freq, zero narrow bandpass buzz)
+  function playHumVoice(freq, durationSec, volume, startTime, isPlayback) {
     const ctx = getAudioCtx();
-    const spec = SOLFEGE_FORMANTS[baseDigit];
-    if (!ctx || !freq || !spec) return;
-
+    if (!ctx || !freq) return;
     const now = startTime !== null && startTime !== undefined ? startTime : ctx.currentTime;
-    const safeDur = Math.max(0.11, durationSec || 0.45);
-    const safeVol = Math.max(0.001, volume || 0.26);
-    const dest = isPlayback ? getPlaybackBus(ctx) : ctx.destination;
+    const safeDur = Math.max(0.14, durationSec || 0.5);
+    const safeVol = Math.max(0.001, volume || 0.13);
+    const dest = isPlayback ? getPlaybackBus(ctx) : getMasterOut(ctx);
 
-    // Glottal source (sawtooth + soft detuned triangle) -> gentle lowpass
     const osc1 = ctx.createOscillator();
     const osc2 = ctx.createOscillator();
-    const osc2Gain = ctx.createGain();
-    const glottalLP = ctx.createBiquadFilter();
-    const voiceGain = ctx.createGain();
+    const osc3 = ctx.createOscillator();
+    const g2 = ctx.createGain();
+    const g3 = ctx.createGain();
+    const lp = ctx.createBiquadFilter();
+    const env = ctx.createGain();
 
-    osc1.type = 'sawtooth';
+    osc1.type = 'sine';
     osc2.type = 'triangle';
+    osc3.type = 'sine';
     osc1.frequency.setValueAtTime(freq, now);
     osc2.frequency.setValueAtTime(freq, now);
-    osc2.detune.setValueAtTime(4, now);
-    osc2Gain.gain.setValueAtTime(0.42, now);
+    osc3.frequency.setValueAtTime(freq * 2, now);
+    g2.gain.setValueAtTime(0.28, now);
+    g3.gain.setValueAtTime(0.12, now);
 
-    glottalLP.type = 'lowpass';
-    glottalLP.frequency.setValueAtTime(3800, now);
-    glottalLP.Q.setValueAtTime(0.7, now);
+    // Smooth velvet lowpass — preserves pure fundamental pitch with warm choir sheen
+    lp.type = 'lowpass';
+    lp.frequency.setValueAtTime(1600, now);
+    lp.Q.setValueAtTime(0.7, now);
 
-    osc1.connect(glottalLP);
-    osc2.connect(osc2Gain);
-    osc2Gain.connect(glottalLP);
+    const attackEnd = now + Math.min(0.055, safeDur * 0.25);
+    const holdEnd = Math.max(attackEnd + 0.01, now + safeDur * 0.78);
+    const releaseEnd = now + safeDur + 0.04;
+    env.gain.setValueAtTime(0.0001, now);
+    env.gain.linearRampToValueAtTime(safeVol, attackEnd);
+    env.gain.setValueAtTime(Math.max(0.0002, safeVol * 0.9), holdEnd);
+    env.gain.exponentialRampToValueAtTime(0.0001, releaseEnd);
 
-    // Subtle fundamental warmth path
-    const warmthLP = ctx.createBiquadFilter();
-    const warmthGain = ctx.createGain();
-    warmthLP.type = 'lowpass';
-    warmthLP.frequency.setValueAtTime(520, now);
-    warmthGain.gain.setValueAtTime(0.15, now);
-    glottalLP.connect(warmthLP);
-    warmthLP.connect(warmthGain);
-    warmthGain.connect(voiceGain);
+    osc1.connect(lp);
+    osc2.connect(g2);
+    g2.connect(lp);
+    osc3.connect(g3);
+    g3.connect(lp);
+    lp.connect(env);
+    env.connect(dest);
 
-    // 3 parallel bandpass formant resonators
-    const formants = [];
-    const formGains = [];
-    const attackEnd = now + Math.min(0.05, safeDur * 0.25);
-    const glideStart = now + Math.max(0.08, safeDur * 0.62);
-    const glideEnd = now + Math.max(glideStart - now + 0.02, safeDur * 0.94);
+    const stopAt = releaseEnd + 0.03;
 
-    for (let i = 0; i < 3; i++) {
-      const f = ctx.createBiquadFilter();
-      const g = ctx.createGain();
-      f.type = 'bandpass';
-      f.Q.setValueAtTime(spec.q[i], now);
-      f.frequency.setValueAtTime(spec.start[i], now);
-      f.frequency.exponentialRampToValueAtTime(Math.max(80, spec.vowel[i]), attackEnd);
-      if (spec.endGlide && glideEnd > glideStart) {
-        f.frequency.setValueAtTime(Math.max(80, spec.vowel[i]), glideStart);
-        f.frequency.exponentialRampToValueAtTime(Math.max(80, spec.endGlide[i]), glideEnd);
-      }
-      g.gain.setValueAtTime(spec.gains[i], now);
-      glottalLP.connect(f);
-      f.connect(g);
-      g.connect(voiceGain);
-      formants.push(f);
-      formGains.push(g);
-    }
-
-    // Main vocal amplitude envelope (strictly positive for exponentialRamp)
-    const ampAttack = Math.min(0.032, safeDur * 0.22);
-    const sustainPeak = Math.max(0.0002, safeVol * 0.86);
-    const releaseStart = Math.max(now + ampAttack + 0.01, now + safeDur * 0.78);
-    voiceGain.gain.setValueAtTime(0.0001, now);
-    voiceGain.gain.linearRampToValueAtTime(safeVol, now + ampAttack);
-    voiceGain.gain.setValueAtTime(sustainPeak, releaseStart);
-    voiceGain.gain.exponentialRampToValueAtTime(0.0001, now + safeDur);
-    voiceGain.connect(dest);
-
-    // Optional natural vibrato on longer held notes (>= 0.38s)
-    let lfo = null;
-    let lfoGain = null;
-    const stopAt = now + safeDur + 0.04;
-    if (safeDur >= 0.38) {
-      lfo = ctx.createOscillator();
-      lfoGain = ctx.createGain();
+    // Gentle natural vibrato only on long held notes (>= 0.50s)
+    if (safeDur >= 0.50) {
+      const lfo = ctx.createOscillator();
+      const lfoGain = ctx.createGain();
       lfo.type = 'sine';
-      lfo.frequency.setValueAtTime(5.4, now);
-      const vibStart = now + 0.20;
-      const vibPeak = Math.min(now + 0.48, now + safeDur * 0.85);
+      lfo.frequency.setValueAtTime(5.0, now);
+      const vibStart = now + 0.24;
+      const vibPeak = Math.min(now + 0.55, now + safeDur * 0.85);
       lfoGain.gain.setValueAtTime(0.0001, now);
       lfoGain.gain.setValueAtTime(0.0001, vibStart);
       if (vibPeak > vibStart) {
-        lfoGain.gain.linearRampToValueAtTime(freq * 0.0045, vibPeak);
+        lfoGain.gain.linearRampToValueAtTime(freq * 0.0028, vibPeak);
       }
       lfo.connect(lfoGain);
       lfoGain.connect(osc1.frequency);
@@ -348,108 +444,69 @@
       lfo.stop(stopAt);
     }
 
-    const cleanupMain = () => {
-      activeOscillators.delete(osc1);
-      activeOscillators.delete(osc2);
-      try {
-        osc1.disconnect();
-        osc2.disconnect();
-        osc2Gain.disconnect();
-        glottalLP.disconnect();
-        warmthLP.disconnect();
-        warmthGain.disconnect();
-        formants.forEach((f) => f.disconnect());
-        formGains.forEach((g) => g.disconnect());
-        voiceGain.disconnect();
-      } catch (e) {}
-    };
-
     if (isPlayback) {
       activeOscillators.add(osc1);
       activeOscillators.add(osc2);
-      osc1.onended = cleanupMain;
+      activeOscillators.add(osc3);
+      osc1.onended = () => {
+        activeOscillators.delete(osc1);
+        activeOscillators.delete(osc2);
+        activeOscillators.delete(osc3);
+        try {
+          osc1.disconnect(); osc2.disconnect(); osc3.disconnect();
+          g2.disconnect(); g3.disconnect(); lp.disconnect(); env.disconnect();
+        } catch (e) {}
+      };
     }
 
     osc1.start(now);
     osc2.start(now);
+    osc3.start(now);
     osc1.stop(stopAt);
     osc2.stop(stopAt);
+    osc3.stop(stopAt);
+  }
 
-    // Consonant transient cue for clear syllable articulation (哆/咪/发/嗦/西)
-    const cons = spec.consonant;
-    if (cons === 'd' || cons === 'f' || cons === 's' || cons === 'x') {
-      const cfg = {
-        d: { freq: 1800, q: 1.5, dur: 0.022, gain: 0.10 },
-        f: { freq: 3200, q: 0.9, dur: 0.048, gain: 0.085 },
-        s: { freq: 5600, q: 1.8, dur: 0.056, gain: 0.105 },
-        x: { freq: 4400, q: 2.0, dur: 0.058, gain: 0.105 }
-      }[cons];
-      const noiseSrc = ctx.createBufferSource();
-      noiseSrc.buffer = getNoiseBuffer(ctx);
-      const nFilter = ctx.createBiquadFilter();
-      nFilter.type = 'bandpass';
-      nFilter.frequency.setValueAtTime(cfg.freq, now);
-      nFilter.Q.setValueAtTime(cfg.q, now);
-      const nGain = ctx.createGain();
-      nGain.gain.setValueAtTime(0.0001, now);
-      nGain.gain.linearRampToValueAtTime(cfg.gain * safeVol, now + 0.006);
-      nGain.gain.exponentialRampToValueAtTime(0.0001, now + cfg.dur);
-      noiseSrc.connect(nFilter);
-      nFilter.connect(nGain);
-      nGain.connect(dest);
-      trackPlaybackSource(noiseSrc, isPlayback, () => {
-        try { noiseSrc.disconnect(); nFilter.disconnect(); nGain.disconnect(); } catch (e) {}
-      });
-      noiseSrc.start(now);
-      noiseSrc.stop(now + cfg.dur + 0.02);
-    } else if (cons === 'm') {
-      const nasalOsc = ctx.createOscillator();
-      const nasalGain = ctx.createGain();
-      nasalOsc.type = 'sine';
-      nasalOsc.frequency.setValueAtTime(freq, now);
-      nasalGain.gain.setValueAtTime(0.0001, now);
-      nasalGain.gain.linearRampToValueAtTime(0.24 * safeVol, now + 0.012);
-      nasalGain.gain.exponentialRampToValueAtTime(0.0001, now + 0.048);
-      nasalOsc.connect(nasalGain);
-      nasalGain.connect(dest);
-      trackPlaybackSource(nasalOsc, isPlayback, () => {
-        try { nasalOsc.disconnect(); nasalGain.disconnect(); } catch (e) {}
-      });
-      nasalOsc.start(now);
-      nasalOsc.stop(now + 0.06);
-    }
+  function normalizeSingMode(mode) {
+    if (mode === 'piano' || mode === 'speech' || mode === 'hum') return mode;
+    if (mode === 'vocal') return 'hum';
+    return 'piano';
   }
 
   function updateSingModeUI() {
-    const mode = prefs.singMode || 'mix';
+    const mode = normalizeSingMode(prefs.singMode);
     const mainBtn = document.getElementById('singModeBtn');
     const miniBtn = document.getElementById('miniSingBtn');
     const fsBtn = document.getElementById('fsSingBtn');
     if (mainBtn) {
-      mainBtn.textContent = mode === 'vocal' ? '🎤 唱谱：纯人声' : (mode === 'off' ? '🎤 唱谱：关' : '🎤 唱谱：钢琴+唱');
-      mainBtn.classList.toggle('toggle-on', mode !== 'off');
+      mainBtn.textContent = mode === 'speech' ? '🗣️ 唱谱：清晰报谱' : (mode === 'hum' ? '🎵 唱谱：柔和哼唱' : '🎹 音色：纯钢琴');
+      mainBtn.classList.toggle('toggle-on', mode !== 'piano');
     }
     if (miniBtn) {
-      miniBtn.textContent = mode === 'vocal' ? '🎤 纯' : (mode === 'off' ? '🎤 关' : '🎤 唱');
-      miniBtn.classList.toggle('toggle-on', mode !== 'off');
+      miniBtn.textContent = mode === 'speech' ? '🗣️ 报谱' : (mode === 'hum' ? '🎵 哼唱' : '🎹 钢琴');
+      miniBtn.classList.toggle('toggle-on', mode !== 'piano');
     }
     if (fsBtn) {
-      fsBtn.textContent = mode === 'vocal' ? '🎤 纯' : (mode === 'off' ? '🔇' : '🎤 唱');
-      fsBtn.classList.toggle('toggle-on', mode !== 'off');
+      fsBtn.textContent = mode === 'speech' ? '🗣️' : (mode === 'hum' ? '🎵' : '🔊');
+      fsBtn.classList.toggle('toggle-on', mode !== 'piano');
     }
   }
 
   function cycleSingMode() {
-    const order = ['mix', 'vocal', 'off'];
-    const cur = order.indexOf(prefs.singMode || 'mix');
+    const order = ['piano', 'speech', 'hum'];
+    const cur = order.indexOf(normalizeSingMode(prefs.singMode));
     const next = order[(cur + 1) % order.length];
     prefs.singMode = next;
     savePrefs();
     updateSingModeUI();
+    if (next === 'speech') unlockSpeech();
+    else if ('speechSynthesis' in window) {
+      try { window.speechSynthesis.cancel(); } catch (e) {}
+    }
     const labelMap = {
-      mix: '已切换：钢琴 + 原调唱谱',
-      vocal: '已切换：纯人声原调唱谱',
-      off: '已关闭唱谱人声'
+      piano: '已切换：纯钢琴（标准原调音准）',
+      speech: '已切换：清晰中文报谱 + 钢琴',
+      hum: '已切换：柔和声乐哼唱 + 钢琴'
     };
     showToast(labelMap[next]);
     if (isPlaying) {
@@ -496,7 +553,7 @@
     showFingerings: true,
     showAccompaniment: true,
     theme: 'paper',
-    singMode: 'mix',
+    singMode: 'piano',
     toolbarCollapsed: false,
     tipCollapsed: false
   };
@@ -509,6 +566,7 @@
       if (saved && typeof saved === 'object') {
         hasSavedToolbarPref = Object.prototype.hasOwnProperty.call(saved, 'toolbarCollapsed');
         prefs = Object.assign({}, defaultPrefs, saved);
+        prefs.singMode = normalizeSingMode(prefs.singMode);
       }
     } catch (e) {}
   }
@@ -654,13 +712,14 @@
       keyEl.addEventListener('pointerdown', (e) => {
         e.preventDefault();
         ensureAudioReady().then(() => {
-          if (prefs.singMode !== 'vocal') {
-            playTone(PITCH_FREQ[k.id], 0.52, prefs.singMode === 'mix' ? 0.20 : 0.25, null, false);
-          }
-          if (prefs.singMode !== 'off') {
-            playSolfegeVoice(k.label, PITCH_FREQ[k.id], 0.56, prefs.singMode === 'vocal' ? 0.34 : 0.26, null, false);
+          playTone(PITCH_FREQ[k.id], 0.62, 0.29, null, false);
+          if (prefs.singMode === 'hum') {
+            playHumVoice(PITCH_FREQ[k.id], 0.60, 0.13, null, false);
           }
         });
+        if (prefs.singMode === 'speech') {
+          speakSolfege(k.label);
+        }
         highlightKeyAndFinger(k.id, null, k.sol);
       });
 
@@ -956,13 +1015,14 @@
           if (!isSustain && !isRest && PITCH_FREQ[n.p]) {
             noteEl.addEventListener('click', () => {
               ensureAudioReady().then(() => {
-                if (prefs.singMode !== 'vocal') {
-                  playTone(PITCH_FREQ[n.p], 0.55, prefs.singMode === 'mix' ? 0.20 : 0.25, null, false);
-                }
-                if (prefs.singMode !== 'off') {
-                  playSolfegeVoice(baseDigit, PITCH_FREQ[n.p], 0.58, prefs.singMode === 'vocal' ? 0.34 : 0.26, null, false);
+                playTone(PITCH_FREQ[n.p], 0.62, 0.29, null, false);
+                if (prefs.singMode === 'hum') {
+                  playHumVoice(PITCH_FREQ[n.p], 0.60, 0.13, null, false);
                 }
               });
+              if (prefs.singMode === 'speech') {
+                speakSolfege(baseDigit);
+              }
               highlightKeyAndFinger(n.p, n.f, solfege);
               document.querySelectorAll('.active-note').forEach((el) => el.classList.remove('active-note'));
               noteEl.classList.add('active-note');
@@ -1037,6 +1097,9 @@
     cancelAllPlaybackOscillators();
     isPlaying = false;
 
+    if ('speechSynthesis' in window) {
+      try { window.speechSynthesis.cancel(); } catch (e) {}
+    }
     clearPlaybackVisuals();
     updatePlayButtons(false);
 
@@ -1103,16 +1166,16 @@
         }
       }
 
-      // Schedule left-hand bass accompaniment (with split-measure chords support!)
+      // Schedule soft warm left-hand bass accompaniment
       if (prefs.showAccompaniment) {
-        const chordVol = prefs.singMode === 'vocal' ? 0.09 : (prefs.singMode === 'mix' ? 0.10 : 0.12);
+        const chordVol = prefs.singMode === 'speech' ? 0.08 : 0.095;
         const chordTokens = parseChordTokens(m.chord);
         if (chordTokens.length === 1) {
-          playTone(CHORD_BASS_FREQ[chordTokens[0]], mTotalBeats * beatSec * 0.92, chordVol, startAudioTime + mStartSec, true);
+          playChordBass(CHORD_BASS_FREQ[chordTokens[0]], mTotalBeats * beatSec * 0.92, chordVol, startAudioTime + mStartSec, true);
         } else if (chordTokens.length >= 2) {
           const halfBeats = mTotalBeats / 2;
-          playTone(CHORD_BASS_FREQ[chordTokens[0]], halfBeats * beatSec * 0.92, chordVol, startAudioTime + mStartSec, true);
-          playTone(CHORD_BASS_FREQ[chordTokens[1]], (mTotalBeats - halfBeats) * beatSec * 0.92, chordVol, startAudioTime + mStartSec + halfBeats * beatSec, true);
+          playChordBass(CHORD_BASS_FREQ[chordTokens[0]], halfBeats * beatSec * 0.92, chordVol, startAudioTime + mStartSec, true);
+          playChordBass(CHORD_BASS_FREQ[chordTokens[1]], (mTotalBeats - halfBeats) * beatSec * 0.92, chordVol, startAudioTime + mStartSec + halfBeats * beatSec, true);
         }
       }
 
@@ -1151,11 +1214,10 @@
         const solfege = SOLFEGE_MAP[baseDigit] || '';
 
         if (freq) {
-          if (prefs.singMode !== 'vocal') {
-            playTone(freq, noteDurSec * 0.92, prefs.singMode === 'mix' ? 0.17 : 0.23, startAudioTime + noteStartSec, true);
-          }
-          if (prefs.singMode !== 'off') {
-            playSolfegeVoice(baseDigit, freq, noteDurSec * 0.94, prefs.singMode === 'vocal' ? 0.32 : 0.26, startAudioTime + noteStartSec, true);
+          const pianoVol = prefs.singMode === 'speech' ? 0.24 : (prefs.singMode === 'hum' ? 0.26 : 0.29);
+          playTone(freq, noteDurSec * 0.94, pianoVol, startAudioTime + noteStartSec, true);
+          if (prefs.singMode === 'hum') {
+            playHumVoice(freq, noteDurSec * 0.94, 0.13, startAudioTime + noteStartSec, true);
           }
         }
 
@@ -1165,6 +1227,9 @@
           const noteEl = document.querySelector('.jianpu-note[data-measure-idx="' + mIdx + '"][data-note-idx="' + nIdx + '"]');
           if (noteEl) noteEl.classList.add('active-note');
           highlightKeyAndFinger(n.p, n.f, solfege);
+          if (prefs.singMode === 'speech' && noteDurSec >= 0.22) {
+            speakSolfege(baseDigit);
+          }
         }, noteStartSec * 1000));
 
         offsetSec += n.d * beatSec;
@@ -1798,7 +1863,8 @@
     isPlaying: () => isPlaying,
     isFullscreen: () => document.body.classList.contains('sheet-fullscreen'),
     isToolbarCollapsed: () => document.body.classList.contains('toolbar-collapsed'),
-    getSingMode: () => prefs.singMode || 'mix',
+    getSingMode: () => normalizeSingMode(prefs.singMode),
+    getPitchFreqs: () => Object.assign({}, PITCH_FREQ),
     cycleSingMode: () => cycleSingMode(),
     getFavoriteCount: () => favoriteSet.size,
     getMasteredCount: () => masteredSet.size,

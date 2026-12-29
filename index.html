@@ -68,7 +68,7 @@
       <div class="sidebar-footer">
         <div class="footer-stats">
           <span id="masteredCount">已掌握：0 / 100 首</span>
-          <span id="versionLabel" class="version-tag">v4.2.0</span>
+          <span id="versionLabel" class="version-tag">v4.3.0</span>
         </div>
         <div class="footer-actions">
           <button id="syncCodeBtn" type="button" class="footer-btn" title="免注册多端同步「已掌握」与「正在练」进度">🔗 同步码</button>
@@ -88,7 +88,7 @@
           <button id="miniSidebarBtn" type="button" class="ctrl-btn mini-btn" aria-expanded="false" title="展开/收起目录">☰ 目录 ▸</button>
           <button id="miniPlayBtn" type="button" class="ctrl-btn primary mini-btn">▶ 播放</button>
           <button id="miniStopBtn" type="button" class="ctrl-btn mini-btn" aria-label="停止">⏹</button>
-          <button id="miniSingBtn" type="button" class="ctrl-btn mini-btn toggle-on" title="切换原调唱谱模式">🎤 唱</button>
+          <button id="miniSingBtn" type="button" class="ctrl-btn mini-btn" title="切换音色：纯钢琴 / 清晰报谱 / 柔和哼唱">🎹 钢琴</button>
         </div>
         <div class="toolbar-group">
           <button id="miniFullscreenBtn" type="button" class="ctrl-btn mini-btn" title="进入谱面全屏模式">⛶ 全屏</button>
@@ -104,7 +104,7 @@
           <button id="stopBtn" type="button" class="ctrl-btn">⏹ 停止</button>
           <button id="loopBtn" type="button" class="ctrl-btn" title="整曲自动循环播放">🔁 循环：关</button>
           <button id="metronomeBtn" type="button" class="ctrl-btn" title="节拍器（高精度 Web Audio）">⏱️ 节拍器：关</button>
-          <button id="singModeBtn" type="button" class="ctrl-btn toggle-on" title="切换原调唱谱：钢琴+唱 / 纯人声 / 关闭">🎤 唱谱：钢琴+唱</button>
+          <button id="singModeBtn" type="button" class="ctrl-btn" title="切换音色：纯钢琴 / 清晰报谱 / 柔和哼唱">🎹 音色：纯钢琴</button>
         </div>
 
         <div class="toolbar-group">
@@ -183,7 +183,7 @@
             <div class="tip-body">
               <p id="songTip" class="tip-text"></p>
               <p class="tip-hint no-print">
-                💡 <strong>互动技巧</strong>：开启「<strong>🎤 唱谱</strong>」后可按原曲音高与拍子唱出哆来咪发嗦，支持钢琴+唱谱或纯人声清唱；点击任意<strong>音符</strong>即可听音跟唱 + 高亮手指与琴键；点击小节左上角<strong>蓝色和弦</strong>可从该小节开始跟弹；<strong>0</strong> 表示休止停顿。
+                💡 <strong>互动技巧</strong>：默认「<strong>🎹 纯钢琴</strong>」标准音准（A4=440Hz），点击顶部音色按钮可一键切换「<strong>🗣️ 清晰报谱</strong>」（清晰中文报出哆来咪+钢琴）或「<strong>🎵 柔和哼唱</strong>」（纯音准柔声+钢琴）；点击任意<strong>音符</strong>即可听音 + 高亮手指与琴键；点击小节左上角<strong>蓝色和弦</strong>可从该小节开始跟弹；<strong>0</strong> 表示休止停顿。
               </p>
             </div>
           </div>
@@ -228,7 +228,7 @@
   <!-- FLOATING FULL-SCREEN CONTROL DOCK -->
   <div id="fsFloatingBar" class="fs-floating-bar no-print" role="toolbar" aria-label="全屏看谱控制栏">
     <button id="fsPlayBtn" type="button" class="fs-btn fs-btn-primary">▶ 播放</button>
-    <button id="fsSingBtn" type="button" class="fs-btn toggle-on" title="切换原调唱谱（钢琴+唱 / 纯人声 / 关闭）">🎤 唱</button>
+    <button id="fsSingBtn" type="button" class="fs-btn" title="切换音色（纯钢琴 / 清晰报谱 / 柔和哼唱）">🔊</button>
     <button id="fsPrevBtn" type="button" class="fs-btn" title="上一首">←</button>
     <button id="fsNextBtn" type="button" class="fs-btn" title="下一首">→</button>
     <button id="fsFontDownBtn" type="button" class="fs-btn" title="缩小字号">A-</button>
