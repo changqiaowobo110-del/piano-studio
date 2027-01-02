@@ -6,7 +6,7 @@
   <meta name="theme-color" content="#2563eb" />
   <meta name="mobile-web-app-capable" content="yes" />
   <meta name="apple-mobile-web-app-capable" content="yes" />
-  <title>小白练琴工作台 · 100首入门简谱</title>
+  <title>小白练琴工作台 · 50首入门简谱</title>
   <link rel="manifest" href="./manifest.json" />
   <link rel="icon" href="./icon.svg" type="image/svg+xml" />
   <link rel="apple-touch-icon" href="./icon-192.png" />
@@ -36,7 +36,7 @@
             <span class="brand-icon" aria-hidden="true">🎹</span>
             <div style="min-width:0;">
               <h1 class="brand-title">小白练琴工作台</h1>
-              <p class="brand-sub">全白键简谱 · 原调唱谱</p>
+              <p class="brand-sub">全白键简谱 · 指法跟弹</p>
             </div>
           </div>
           <button id="closeSidebarBtn" type="button" class="sidebar-close-btn">收起</button>
@@ -67,8 +67,8 @@
 
       <div class="sidebar-footer">
         <div class="footer-stats">
-          <span id="masteredCount">已掌握：0 / 100 首</span>
-          <span id="versionLabel" class="version-tag">v4.3.0</span>
+          <span id="masteredCount">已掌握：0 / 50 首</span>
+          <span id="versionLabel" class="version-tag">v4.4.0</span>
         </div>
         <div class="footer-actions">
           <button id="syncCodeBtn" type="button" class="footer-btn" title="免注册多端同步「已掌握」与「正在练」进度">🔗 同步码</button>
@@ -88,7 +88,6 @@
           <button id="miniSidebarBtn" type="button" class="ctrl-btn mini-btn" aria-expanded="false" title="展开/收起目录">☰ 目录 ▸</button>
           <button id="miniPlayBtn" type="button" class="ctrl-btn primary mini-btn">▶ 播放</button>
           <button id="miniStopBtn" type="button" class="ctrl-btn mini-btn" aria-label="停止">⏹</button>
-          <button id="miniSingBtn" type="button" class="ctrl-btn mini-btn" title="切换音色：纯钢琴 / 清晰报谱 / 柔和哼唱">🎹 钢琴</button>
         </div>
         <div class="toolbar-group">
           <button id="miniFullscreenBtn" type="button" class="ctrl-btn mini-btn" title="进入谱面全屏模式">⛶ 全屏</button>
@@ -104,7 +103,6 @@
           <button id="stopBtn" type="button" class="ctrl-btn">⏹ 停止</button>
           <button id="loopBtn" type="button" class="ctrl-btn" title="整曲自动循环播放">🔁 循环：关</button>
           <button id="metronomeBtn" type="button" class="ctrl-btn" title="节拍器（高精度 Web Audio）">⏱️ 节拍器：关</button>
-          <button id="singModeBtn" type="button" class="ctrl-btn" title="切换音色：纯钢琴 / 清晰报谱 / 柔和哼唱">🎹 音色：纯钢琴</button>
         </div>
 
         <div class="toolbar-group">
@@ -119,11 +117,12 @@
           </div>
 
           <div class="ctrl-select-wrap">
-            <span class="ctrl-label">显示</span>
-            <select id="displayModeSelect" class="ctrl-select" aria-label="唱谱与歌词显示">
-              <option value="both" selected>哆来咪 + 歌词</option>
-              <option value="solfege">仅唱谱(哆来咪)</option>
+            <span class="ctrl-label">唱名歌词</span>
+            <select id="displayModeSelect" class="ctrl-select" aria-label="文字唱名与歌词显示">
+              <option value="both" selected>唱名(哆来咪) + 歌词</option>
+              <option value="solfege">仅唱名(哆来咪)</option>
               <option value="lyrics">仅歌词</option>
+              <option value="none">极简纯简谱</option>
             </select>
           </div>
 
@@ -154,13 +153,13 @@
 
       <!-- SCORE SCROLL AREA -->
       <div id="scoreWrapper" class="score-scroll size-large">
-        <section class="score-panel">
+        <section id="scorePanel" class="score-panel">
           <div class="score-header">
             <div class="score-title-block">
               <div class="score-badges">
                 <span id="songNumBadge" class="song-num-badge">01</span>
-                <h2 id="songTitle" class="song-title">热十字面包 (Hot Cross Buns)</h2>
-                <span id="songStageBadge" class="stage-badge">第一阶 · 五指入门</span>
+                <h2 id="songTitle" class="song-title">玛丽有只小羊羔 (Mary Had a Little Lamb)</h2>
+                <span id="songStageBadge" class="stage-badge">第一阶 · 五指与童谣入门</span>
                 <span id="songCatBadge" class="stage-badge">儿歌</span>
               </div>
               <p id="songSubtitle" class="song-subtitle"></p>
@@ -183,12 +182,13 @@
             <div class="tip-body">
               <p id="songTip" class="tip-text"></p>
               <p class="tip-hint no-print">
-                💡 <strong>互动技巧</strong>：默认「<strong>🎹 纯钢琴</strong>」标准音准（A4=440Hz），点击顶部音色按钮可一键切换「<strong>🗣️ 清晰报谱</strong>」（清晰中文报出哆来咪+钢琴）或「<strong>🎵 柔和哼唱</strong>」（纯音准柔声+钢琴）；点击任意<strong>音符</strong>即可听音 + 高亮手指与琴键；点击小节左上角<strong>蓝色和弦</strong>可从该小节开始跟弹；<strong>0</strong> 表示休止停顿。
+                💡 <strong>互动技巧</strong>：采用标准原调钢琴音准（<strong>1=C / 6=Am，A4=440Hz</strong>），严格还原延长音（<strong>-</strong> 与跨小节延音线）及空音休止（<strong>0</strong>）；顶部「<strong>唱名歌词</strong>」可自由切换或隐藏「哆来咪」文字唱法；点击任意<strong>音符</strong>试听单音并查看指法，点击小节左上角<strong>蓝色和弦</strong>可从该小节开始跟弹。
               </p>
             </div>
           </div>
 
           <div id="measuresContainer" class="measures-container"></div>
+          <div id="songSource" class="song-source" hidden></div>
 
           <div class="song-nav no-print">
             <button id="prevSongBtn" type="button" class="ctrl-btn">← 上一首</button>
@@ -228,7 +228,6 @@
   <!-- FLOATING FULL-SCREEN CONTROL DOCK -->
   <div id="fsFloatingBar" class="fs-floating-bar no-print" role="toolbar" aria-label="全屏看谱控制栏">
     <button id="fsPlayBtn" type="button" class="fs-btn fs-btn-primary">▶ 播放</button>
-    <button id="fsSingBtn" type="button" class="fs-btn" title="切换音色（纯钢琴 / 清晰报谱 / 柔和哼唱）">🔊</button>
     <button id="fsPrevBtn" type="button" class="fs-btn" title="上一首">←</button>
     <button id="fsNextBtn" type="button" class="fs-btn" title="下一首">→</button>
     <button id="fsFontDownBtn" type="button" class="fs-btn" title="缩小字号">A-</button>

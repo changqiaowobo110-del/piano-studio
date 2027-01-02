@@ -747,6 +747,7 @@ button, input, select {
 }
 
 .jianpu-note {
+  position: relative;
   display: inline-flex;
   flex-direction: column;
   align-items: center;
@@ -776,6 +777,26 @@ button, input, select {
 .jianpu-note.is-sustain .jianpu-digit {
   opacity: 0.65;
 }
+.jianpu-note.is-tied .jianpu-digit {
+  opacity: 0.78;
+}
+/* Font-independent pure CSS horizontal slur/tie arch (tapered engraved ends) */
+.jianpu-tie-arc {
+  position: absolute;
+  top: -4px;
+  right: 42%;
+  width: 1.55em;
+  min-width: 24px;
+  max-width: 38px;
+  height: 9px;
+  font-size: var(--note-font);
+  border: 0;
+  border-top: 2.5px solid currentColor;
+  border-radius: 50% 50% 0 0 / 100% 100% 0 0;
+  color: var(--primary);
+  pointer-events: none;
+  box-sizing: border-box;
+}
 .jianpu-note.active-note {
   background-color: var(--primary-soft-strong);
   box-shadow: 0 0 0 2px var(--primary);
@@ -794,6 +815,7 @@ button, input, select {
   font-variant-numeric: tabular-nums;
 }
 .jianpu-pitch-wrap {
+  position: relative;
   display: inline-flex;
   flex-direction: column;
   align-items: center;
@@ -815,15 +837,21 @@ button, input, select {
   line-height: 1.1;
   min-width: 1.1em;
   text-align: center;
+  padding-bottom: 7px;
 }
 .jianpu-digit.jianpu-underline {
-  border-bottom: 2.5px solid currentColor;
-  padding-bottom: 1px;
-  margin-bottom: 2px;
+  background-image: linear-gradient(currentColor, currentColor);
+  background-repeat: no-repeat;
+  background-size: 100% 2px;
+  background-position: 0 calc(100% - 4px);
 }
-.jianpu-underline {
-  border-bottom: 2.5px solid currentColor;
-  padding-bottom: 1px;
+.jianpu-digit.jianpu-double-underline {
+  background-image:
+    linear-gradient(currentColor, currentColor),
+    linear-gradient(currentColor, currentColor);
+  background-repeat: no-repeat;
+  background-size: 100% 2px, 100% 2px;
+  background-position: 0 calc(100% - 4px), 0 100%;
 }
 .jianpu-solfege {
   font-size: var(--sub-font);
@@ -846,6 +874,21 @@ button, input, select {
 .hide-solfege .jianpu-solfege { display: none; }
 .hide-lyrics .jianpu-lyric { display: none; }
 .hide-chords .chord-btn { display: none; }
+
+/* Authoritative Score Provenance Footer */
+.song-source {
+  margin-top: 12px;
+  padding-top: 8px;
+  border-top: 1px dashed var(--border);
+  font-size: 12px;
+  line-height: 1.5;
+  color: var(--muted);
+  word-break: break-word;
+  overflow-wrap: anywhere;
+}
+.song-source[hidden] {
+  display: none;
+}
 
 /* Prev / Next Bar */
 .song-nav {
@@ -1435,6 +1478,11 @@ body.sheet-fullscreen.fs-show-keyboard .fs-floating-bar {
     gap: 1px;
     flex-wrap: wrap;
   }
+  .song-source {
+    margin-top: 4px;
+    padding-top: 6px;
+    font-size: 11px;
+  }
   .song-nav-hint {
     display: none;
   }
@@ -1496,8 +1544,20 @@ body.sheet-fullscreen.fs-show-keyboard .fs-floating-bar {
   .jianpu-measure.double-bar {
     border-right-color: #111111 !important;
   }
-  .jianpu-solfege, .jianpu-fingering, .chord-btn {
+  .jianpu-solfege, .jianpu-fingering, .chord-btn, .jianpu-tie-arc {
     color: #1d4ed8 !important;
+  }
+  .jianpu-tie-arc {
+    border-top-color: #1d4ed8 !important;
+  }
+  .jianpu-digit.jianpu-underline,
+  .jianpu-digit.jianpu-double-underline {
+    -webkit-print-color-adjust: exact;
+    print-color-adjust: exact;
+  }
+  .song-source {
+    color: #475569 !important;
+    border-top-color: #cbd5e1 !important;
   }
   .jianpu-lyric, .song-subtitle, .score-meta-text, .tip-text {
     color: #4b5563 !important;
